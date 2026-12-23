@@ -1,0 +1,1596 @@
+# 2026-11-29 (четвёртый раз, тот же день): по запросу опущена полоса 20-40Гц на -1.5дБ -
+# EQ_V11_20_40Hz_cut, freq=28.28Гц (геом.центр 20-40), Q=1.414 под ширину полосы 20Гц,
+# симметрично в оба канала, сразу после EQ_V11_42Hz_boost. Чистый срез, пик стека не
+# растёт (даже чуть снизился за счёт попадания в хвост 109Гц-пика): L=-3.15дБ/R=-8.04дБ.
+#
+# 2026-11-29 (третий раз, тот же день): по свежему замеру провалились полосы 20-53Гц
+# и 53-90Гц на 5дБ каждая, при этом 53Гц - на среднем уровне за счёт уже существующего
+# локального горба (вероятно, EQ_UC_53Hz +6.5дБ Q=16.5, уже в стеке). Сначала попробовал
+# два широких Peaking-буста (центр каждой полосы, Q=центр/ширина) - численно по RBJ
+# cookbook они сильно перекрывались в районе 53Гц и давали там ТОЖЕ +5дБ (т.е. подняли
+# бы и без того правильный горб) - по запросу пользователя заменил на другую схему:
+#   EQ_V11_42Hz_boost: +5.0дБ, freq=42.43Гц (геом.центр 20-90Гц), Q=0.606 (широкий,
+#     единый подъём на всю зону 20-90Гц сразу, без внутренней борьбы двух фильтров).
+#   EQ_V11_53Hz_comp_cut: -4.64дБ, freq=53.0Гц, Q=12.0 (узкий) - точно гасит вклад
+#     EQ_V11_42Hz_boost ровно на 53Гц (проверено численно: сумма = 0.00дБ на 53Гц),
+#     не трогая соседние 48/58Гц больше чем на ~1дБ - горб на 53Гц остаётся как был.
+# Добавлено симметрично в оба канала [0]/[1], после EQ_V8_60Hz_cut.
+# Это добавило вклад и на пик стека 109Гц (+5.0дБ-фильтр имеет хвост до 109Гц) - запас
+# по клиппингу сократился, поэтому Headroom_Pad расширен ещё раз: -26.5 -> -29.0дБ.
+# Итоговый пик стека проверен по RBJ cookbook: L=-3.09дБ / R=-7.99дБ@109Гц - тот же
+# уровень запаса, что был после прошлой правки (чуть раньше в тот же день).
+#
+# 2026-11-29 (повторно, тот же день): по запросу - узкополосный срез -2дБ на зону
+# 100-110Гц (EQ_V10_105Hz_cut, freq=104.9Гц геом.центр, Q=10.49 под ширину полосы 10Гц),
+# симметрично в оба канала [0]/[1] до микшера, сразу после EQ_V8_100Hz_boost. Именно эта
+# зона была главной причиной огромного сырого пика стека (+25.4дБ/L), который и заставил
+# расширить Headroom_Pad до -28.5дБ (см. комментарий ниже). Срез локально уменьшает пик
+# примерно на эти же 2дБ, что освобождает ровно 2дБ запаса - соответственно Headroom_Pad
+# сужен обратно с -28.5 до -26.5дБ (общий подъём громкости на +2дБ везде, кроме самой
+# зоны 100-110Гц, которая остаётся на том же абсолютном уровне, что и до этой правки).
+# Итоговый пик стека после среза и уменьшения пэда проверен заново по RBJ cookbook -
+# остаётся тем же (-3.11дБ L / -8.01дБ R), т.е. запас по клиппингу не изменился.
+#
+# 2026-11-29: v10 - построен на основе файла RoomSim "33_v9_rpi.yml" (описан там как
+# "v9 (RoomSim)", но сохранён под именем v10, т.к. имя altec601b-biamp-3000hz-v9.yml уже
+# занято другим, РАБОЧИМ пресетом - старой версией без кроссовера 80Гц, которая остаётся
+# алиасом "biamp" по умолчанию в camilladsp-switch. Переименование сделано мной (Claude)
+# самостоятельно, чтобы не перезаписать и не сломать существующий v9 - тот файл не тронут.
+#
+# Основа: сводка активного v8 (кроссовер 80Гц на фронтах + срез Sub 46/65Гц), сверена
+# построчным diff'ом (python+yaml) с присланным RoomSim-файлом. Все отличия совпали с
+# заявленными пользователем: сабы инвертированы (Sub_Phase_L/R inverted:true), Sub_Delay_L
+# 2.2->2.4мс (Sub_Delay_R не менялся, 3.8мс), новый большой блок EQ по замерам в точке
+# "Слушатель 1" (пресеты RoomSim 20-32) в обоих каналах [0]/[1] до микшера, и удаление из
+# канала 1 четырёх фильтров (EQ_B3_428Hz, EQ_V8_R_382Hz_cut, EQ_R5_402Hz, EQ_R_341Hz_boost).
+#
+# ИСПРАВЛЕНО мной при сборке (отличия, которых пользователь не называл ожидаемыми):
+# 1) Headroom_Pad: RoomSim предложил -24дБ (было -12) с комментарием "усиление пресета
+#    <= -0.7дБ, клиппинга нет при любой громкости". Проверка по формулам RBJ cookbook
+#    (тот же метод, что используется для всех пресетов этого проекта, скрипт analyze.py)
+#    показала другую картину: суммарный СЫРОЙ (без пэда) пик стека EQ на канале [0]/[1]
+#    достигает +25.4дБ (L) / +20.5дБ (R) на ~109Гц - новый большой EQ-блок по замерам
+#    "Слушатель 1" сильно перекрывается с уже существующими бустами в районе 100-110Гц
+#    (EQ_B3_107Hz +11.1, EQ_V8_100Hz_boost +5, EQ_L5_103Hz +3, EQ_UC_96Hz +3.5,
+#    EQ_UC_108Hz +6.5 и т.д. - всё одновременно поднимает одну и ту же узкую зону).
+#    С пэдом -24дБ чистый (итоговый) пик всё ещё +1.39дБ (L) / -3.51дБ (R) - то есть
+#    утверждение RoomSim о "<=-0.7дБ" не подтвердилось при независимой проверке.
+#    По прямому запросу пользователя ("главное - надёжно избежать клиппинга, решай сам
+#    на сколько снизить уровень") пэд расширен до -28.5дБ - итоговый пик +25.4-28.5=
+#    -3.11дБ (L) / 20.5-28.5=-8.01дБ (R), т.е. ЦИФРОВОЙ СИГНАЛ НИГДЕ не усиливается
+#    относительно входа, с запасом по L ~3дБ. Следствие: громкость на усилителе нужно
+#    будет поднять примерно на +16.5дБ относительно активного v8 (у которого пэд -12дБ),
+#    чтобы звучало так же громко - это неизбежная плата за надёжность вместо компромисса.
+# 2) Восстановлен миксер mono_sum (bypassed:true) и его шаг в pipeline - в присланном
+#    RoomSim-файле он отсутствовал вовсе. Без него живая кнопка MONO в веб-интерфейсе
+#    (_find_mono_sum_index в app.py) не находит нужный шаг и выдаёт ошибку - добавлено
+#    для совместимости с остальными пресетами, логика (bypassed по умолчанию) не меняет
+#    звук, пока кнопка MONO не включена.
+# Остальное (все EQ-фильтры, кроссовер, сабвуферный блок) перенесено из RoomSim-файла
+# без изменений.
+description: null
+devices:
+  samplerate: 48000
+  chunksize: 1024
+  capture:
+    type: Alsa
+    channels: 2
+    device: hw:Loopback,1,0
+    format: S32_LE
+  playback:
+    type: Alsa
+    channels: 10
+    device: hw:USB,0
+    format: S32_LE
+  enable_rate_adjust: true
+  target_level: 2048
+  adjust_period: 10
+filters:
+  Main_Delay:
+    type: Delay
+    parameters:
+      delay: 0
+      unit: ms
+      subsample: true
+  Headroom_Pad:
+    type: Gain
+    parameters:
+      gain: -29.0
+      inverted: false
+      mute: false
+      scale: dB
+  HPF_3000_stage1:
+    type: Biquad
+    parameters:
+      type: Highpass
+      freq: 3000
+      q: 0.707
+  HPF_3000_stage2:
+    type: Biquad
+    parameters:
+      type: Highpass
+      freq: 3000
+      q: 0.707
+  LPF_3000_stage1:
+    type: Biquad
+    parameters:
+      type: Lowpass
+      freq: 3000
+      q: 0.707
+  LPF_3000_stage2:
+    type: Biquad
+    parameters:
+      type: Lowpass
+      freq: 3000
+      q: 0.707
+  Sub_LPF_stage1:
+    type: Biquad
+    parameters:
+      type: Lowpass
+      freq: 80
+      q: 0.707
+  Sub_LPF_stage2:
+    type: Biquad
+    parameters:
+      type: Lowpass
+      freq: 80
+      q: 0.707
+  Sub_Phase_L:
+    type: Gain
+    parameters:
+      gain: 0
+      inverted: true
+      mute: false
+      scale: dB
+  Sub_Delay_L:
+    type: Delay
+    parameters:
+      delay: 2.4
+      unit: ms
+      subsample: true
+  Sub_Phase_R:
+    type: Gain
+    parameters:
+      gain: 0
+      inverted: true
+      mute: false
+      scale: dB
+  Sub_Delay_R:
+    type: Delay
+    parameters:
+      delay: 3.8
+      unit: ms
+      subsample: true
+  EQ_L_344Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 344.4
+      q: 5.614
+      gain: -2.64
+  EQ_L_420Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 419.7
+      q: 6.0
+      gain: 1.62
+  EQ_L_537Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 537.3
+      q: 4.29
+      gain: -3.67
+  EQ_L_847Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 846.5
+      q: 4.098
+      gain: -4.2
+  EQ_L_1980Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 1980.3
+      q: 2.094
+      gain: 3.81
+  EQ_L_2638Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 2637.6
+      q: 4.29
+      gain: -2.44
+  EQ_L_2200_3000Hz_cut:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 2569.0
+      q: 3.211
+      gain: -3.0
+  EQ_L_584Hz_boost:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 582.6
+      q: 5.0
+      gain: 4.0
+  EQ_L_HF2shelf:
+    type: Biquad
+    parameters:
+      type: Highshelf
+      freq: 5600
+      q: 1.2
+      gain: 2.0
+  EQ_L_3to6k_boost:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 4243.0
+      q: 1.41
+      gain: 6.0
+  EQ_L_350Hz_cut:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 350.5
+      q: 4.681
+      gain: -4.36
+  EQ_L_496Hz_cut:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 495.8
+      q: 5.827
+      gain: -4.53
+  EQ_L_603Hz_cut:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 603.1
+      q: 6.0
+      gain: -3.26
+  EQ_L_740Hz_boost:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 739.6
+      q: 5.563
+      gain: 1.99
+  EQ_L_850Hz_cut:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 849.7
+      q: 5.317
+      gain: -3.34
+  EQ_L_1077Hz_boost:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 1076.6
+      q: 6.0
+      gain: 3.07
+  EQ_L_3784Hz_cut:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 3784.1
+      q: 6.0
+      gain: -2.53
+  EQ_L_4365Hz_boost:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 4365.1
+      q: 6.0
+      gain: 4.0
+  EQ_L_4kHz_hump_cut:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 4302.6
+      q: 5.0
+      gain: -3.77
+  EQ_L_5245Hz_cut:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 5245.1
+      q: 6.0
+      gain: -2.25
+  EQ_L_6251Hz_cut:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 6251.3
+      q: 2.812
+      gain: -4.01
+  EQ_L_HFshelf:
+    type: Biquad
+    parameters:
+      type: Highshelf
+      freq: 7400
+      q: 0.78
+      gain: 12.0
+  EQ_L_7500to11kHz_boost:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 9083.0
+      q: 2.6
+      gain: 1.5
+  EQ_L_9kHz_cut:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 8944.3
+      q: 4.47
+      gain: -2.0
+  EQ_L_10kHz_cut:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 10000.0
+      q: 4.0
+      gain: -1.0
+  EQ_L_3to7k_boost:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 4582.6
+      q: 1.146
+      gain: 1.0
+  EQ_R_416Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 415.6
+      q: 3.462
+      gain: 3.62
+  EQ_R_565Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 564.5
+      q: 3.008
+      gain: -3.02
+  EQ_R_863Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 863.4
+      q: 3.496
+      gain: -3.86
+  EQ_R_1961Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 1960.9
+      q: 3.793
+      gain: 2.02
+  EQ_R_2638Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 2637.6
+      q: 4.834
+      gain: -2.94
+  EQ_R_283Hz_boost:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 283.0
+      q: 6.0
+      gain: 4.0
+  EQ_R_271Hz_boost:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 271.0
+      q: 6.0
+      gain: 3.0
+  EQ_R_451Hz_cut:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 451.0
+      q: 6.0
+      gain: -1.5
+  EQ_R_1220Hz_boost:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 1220.0
+      q: 4.5
+      gain: 1.0
+  EQ_R_HF2shelf:
+    type: Biquad
+    parameters:
+      type: Highshelf
+      freq: 5600
+      q: 1.2
+      gain: 2.0
+  EQ_R_2009Hz_boost:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 2008.5
+      q: 4.18
+      gain: 3.03
+  EQ_R_4277Hz_boost:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 4277.4
+      q: 2.673
+      gain: 8.36
+  EQ_R_4340Hz_boost2:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 4340.4
+      q: 6.0
+      gain: 2.84
+  EQ_R_4kHz_hump_cut:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 4006.4
+      q: 4.282
+      gain: -5.11
+  EQ_R_4927Hz_cut:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 4927.2
+      q: 2.036
+      gain: -4.39
+  EQ_R_280Hz_cut:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 280.0
+      q: 6.0
+      gain: -1.89
+  EQ_R_311Hz_cut:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 311.3
+      q: 5.797
+      gain: -5.04
+  EQ_R_740Hz_boost:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 739.6
+      q: 3.897
+      gain: 2.12
+  EQ_R_871Hz_cut:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 870.7
+      q: 4.608
+      gain: -2.36
+  EQ_R_1029Hz_boost:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 1029.3
+      q: 6.0
+      gain: 3.04
+  EQ_R_1163Hz_cut:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 1163.4
+      q: 6.0
+      gain: -2.17
+  EQ_R_1613Hz_boost:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 1612.6
+      q: 6.0
+      gain: 2.0
+  EQ_R_2632Hz_cut:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 2631.6
+      q: 4.953
+      gain: -2.89
+  EQ_R_3227Hz_boost:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 3227.3
+      q: 2.077
+      gain: 4.0
+  EQ_R_7211Hz_cut:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 7211.2
+      q: 6.0
+      gain: -2.13
+  EQ_R_HFshelf:
+    type: Biquad
+    parameters:
+      type: Highshelf
+      freq: 7400
+      q: 0.78
+      gain: 12.0
+  EQ_R_9kHz_cut:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 8944.3
+      q: 4.47
+      gain: -2.0
+  EQ_R_10kHz_cut:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 10000.0
+      q: 4.0
+      gain: -1.0
+  EQ_R_3to7k_boost:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 4582.6
+      q: 1.146
+      gain: 1.0
+  HF_Invert:
+    type: Gain
+    parameters:
+      gain: 0
+      inverted: true
+      mute: false
+      scale: dB
+  EQ_B3_42Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 41.6
+      q: 2.51
+      gain: 3.6
+  EQ_B3_45Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 45.3
+      q: 3.01
+      gain: 5.2
+  EQ_B3_71Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 71.0
+      q: 6.0
+      gain: -5.4
+  EQ_B3_107Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 106.7
+      q: 0.74
+      gain: 11.1
+  EQ_B3_161Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 160.6
+      q: 2.28
+      gain: 3.4
+  EQ_S1_40Hz_cut:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 40.0
+      q: 6.0
+      gain: -5.0
+  EQ_S1_61Hz_cut:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 61.0
+      q: 6.0
+      gain: -5.5
+  EQ_L5_39Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 39.0
+      q: 6.0
+      gain: 3.0
+  EQ_L5_103Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 103.0
+      q: 6.0
+      gain: 3.0
+  EQ_R6_46Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 45.5
+      q: 5.2
+      gain: 2.0
+  EQ_R6_63Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 63.0
+      q: 5.3
+      gain: 4.0
+  EQ_L7_386Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 386.0
+      q: 5.0
+      gain: 2.0
+  EQ_R7_960Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 960.0
+      q: 5.0
+      gain: -2.0
+  EQ_L8_114Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 114.0
+      q: 5.0
+      gain: -2.0
+  EQ_L9_700Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 700.0
+      q: 6.0
+      gain: -2.0
+  EQ_B3_428Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 427.5
+      q: 6.0
+      gain: -3.1
+  EQ_HF_10k_cut:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 10037
+      q: 2.81
+      gain: -3.2
+  EQ_L4_20Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 20.0
+      q: 0.65
+      gain: -1.9
+  EQ_L4_40Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 40.5
+      q: 4.0
+      gain: 3.0
+  EQ_L4_52Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 51.8
+      q: 4.57
+      gain: -3.0
+  EQ_L4_148Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 148.3
+      q: 5.02
+      gain: -5.7
+  EQ_L4_157Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 156.9
+      q: 0.98
+      gain: 3.0
+  EQ_L4_298Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 298.1
+      q: 5.01
+      gain: -2.5
+  EQ_R4_24Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 24.0
+      q: 0.55
+      gain: -7.6
+  EQ_R4_45Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 45.1
+      q: 4.01
+      gain: 3.0
+  EQ_R4_77Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 76.6
+      q: 2.51
+      gain: -8.0
+  EQ_R4_108Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 108.4
+      q: 1.98
+      gain: 3.0
+  EQ_R4_178Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 177.9
+      q: 4.78
+      gain: -9.3
+  EQ_R4_232Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 232.0
+      q: 4.16
+      gain: -5.4
+  EQ_R5_3031Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 3031
+      q: 5.02
+      gain: -3.7
+  EQ_V8_33Hz_cut:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 33.0
+      q: 6.0
+      gain: -2.0
+  EQ_V8_40Hz_cut:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 40.0
+      q: 6.0
+      gain: -9.0
+  EQ_V8_60Hz_cut:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 60.0
+      q: 6.0
+      gain: -5.5
+  EQ_V11_42Hz_boost:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 42.43
+      q: 0.606
+      gain: 5.0
+  EQ_V11_20_40Hz_cut:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 28.28
+      q: 1.414
+      gain: -1.5
+  EQ_V11_53Hz_comp_cut:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 53.0
+      q: 12.0
+      gain: -4.64
+  EQ_V8_100Hz_boost:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 100.0
+      q: 5.0
+      gain: 5.0
+  EQ_V10_105Hz_cut:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 104.9
+      q: 10.49
+      gain: -2.0
+  EQ_V8_500Hz_boost:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 519.6
+      q: 3.46
+      gain: 2.0
+  EQ_V8_L_220Hz_cut:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 220.0
+      q: 6.0
+      gain: -2.0
+  Sub_Notch_46Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 46.0
+      q: 8.0
+      gain: -11.0
+  Sub_Notch_65Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 65.0
+      q: 8.0
+      gain: -5.0
+  Main_HPF_stage1:
+    type: Biquad
+    parameters:
+      type: Highpass
+      freq: 80
+      q: 0.707
+  Main_HPF_stage2:
+    type: Biquad
+    parameters:
+      type: Highpass
+      freq: 80
+      q: 0.707
+  EQ_L10_34Hz_cut:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 34.0
+      q: 1.8
+      gain: -3.0
+  EQ_L10_415Hz_cut:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 415.0
+      q: 5.0
+      gain: -3.0
+  EQ_C11_38Hz_cut:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 38.0
+      q: 1.5
+      gain: -2.5
+  EQ_L11_1180Hz_cut:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 1180.0
+      q: 5.0
+      gain: -3.0
+  EQ_L12_128Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 128.0
+      q: 5.0
+      gain: 4.0
+  EQ_L12_241Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 241.0
+      q: 7.0
+      gain: 5.0
+  EQ_R12_134Hz_cut:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 134.0
+      q: 2.5
+      gain: -4.0
+  EQ_R12_239Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 239.0
+      q: 6.0
+      gain: 4.0
+  EQ_C12_595Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 595.0
+      q: 6.0
+      gain: 5.0
+  EQ_C13_53Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 53.0
+      q: 5.0
+      gain: 2.0
+  EQ_C13_102Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 102.0
+      q: 5.0
+      gain: 2.0
+  EQ_C13_216Hz_cut:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 216.0
+      q: 6.0
+      gain: -2.0
+  EQ_C13_677Hz_cut:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 677.0
+      q: 6.0
+      gain: -2.0
+  EQ_R14_357Hz_cut:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 357.0
+      q: 6.0
+      gain: -3.0
+  EQ_C15_450Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 450.0
+      q: 6.0
+      gain: 2.0
+  EQ_C15_1000Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 1000.0
+      q: 6.0
+      gain: 2.0
+  EQ_C15_1410Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 1410.0
+      q: 6.0
+      gain: 2.0
+  EQ_L15_263Hz_cut:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 263.0
+      q: 6.0
+      gain: -4.0
+  EQ_L15_546Hz_cut:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 546.0
+      q: 6.0
+      gain: -4.0
+  EQ_R15_163Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 163.0
+      q: 6.0
+      gain: 5.0
+  EQ_R15_275Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 275.0
+      q: 6.0
+      gain: 3.0
+  EQ_UC_26Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 25.9
+      q: 9.5
+      gain: 3.0
+  EQ_UC_41Hz_cut:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 41.4
+      q: 6.0
+      gain: -1.0
+  EQ_UC_45Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 44.7
+      q: 6.0
+      gain: 1.0
+  EQ_UC_53Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 52.6
+      q: 16.5
+      gain: 6.5
+  EQ_UC_96Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 95.9
+      q: 14.5
+      gain: 3.5
+  EQ_UC_108Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 108.5
+      q: 19.0
+      gain: 6.5
+  EQ_UC_174Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 173.7
+      q: 6.0
+      gain: 1.0
+  EQ_UC_221Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 221.1
+      q: 6.0
+      gain: 2.5
+  EQ_UC_662Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 661.9
+      q: 6.0
+      gain: 1.5
+  EQ_UC_1039Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 1038.6
+      q: 19.0
+      gain: 2.5
+  EQ_UR_265Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 265.2
+      q: 11.0
+      gain: 2.5
+  EQ_UL_294Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 293.8
+      q: 14.5
+      gain: 3.0
+  EQ_UR_428Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 427.7
+      q: 13.0
+      gain: 4.0
+  EQ_UL_461Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 461.0
+      q: 12.0
+      gain: 5.0
+  EQ_UL_1781Hz_cut:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 1780.7
+      q: 6.0
+      gain: -1.5
+  EQ_UL_6925Hz_cut:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 6925.1
+      q: 6.0
+      gain: -1.5
+  EQ_UC_20Hz_cut:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 20.0
+      q: 2.3
+      gain: -2.0
+  EQ_UC_41Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 40.6
+      q: 6.0
+      gain: 1.0
+  EQ_UR_1441Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 1441.2
+      q: 6.0
+      gain: 3.0
+  EQ_UR_3159Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 3159.1
+      q: 6.0
+      gain: 3.0
+  EQ_UR_4890Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 4889.5
+      q: 6.0
+      gain: 3.5
+  EQ_UR_4444Hz_cut:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 4443.9
+      q: 6.0
+      gain: -1.5
+  EQ_UR_16589Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 16588.9
+      q: 6.0
+      gain: 0.5
+  EQ_UR_15389Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 15389.1
+      q: 6.0
+      gain: 2.5
+  EQ_UL_764Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 763.9
+      q: 15.0
+      gain: 2.0
+  EQ_UL_5879Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 5878.8
+      q: 5.5
+      gain: 2.0
+  EQ_UR_1554Hz_cut:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 1553.5
+      q: 6.0
+      gain: -3.0
+  EQ_UR_5491Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 5491.0
+      q: 8.5
+      gain: 5.5
+  EQ_UL_3548Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 3547.8
+      q: 6.0
+      gain: 3.5
+  EQ_UL_7465Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 7465.0
+      q: 6.0
+      gain: 2.5
+  EQ_UC_10573Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 10572.9
+      q: 6.0
+      gain: 2.5
+  EQ_UC_14772Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 14771.6
+      q: 6.0
+      gain: 3.0
+  EQ_UL_2991Hz_cut:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 2991.3
+      q: 6.0
+      gain: -3.0
+  EQ_UR_5271Hz_cut:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 5270.7
+      q: 6.0
+      gain: -3.0
+  EQ_UC_23Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 23.2
+      q: 6.0
+      gain: 1.5
+mixers:
+  mono_sum:
+    channels:
+      in: 2
+      out: 2
+    mapping:
+    - dest: 0
+      sources:
+      - channel: 0
+        gain: -6.0
+        inverted: false
+      - channel: 1
+        gain: -6.0
+        inverted: false
+    - dest: 1
+      sources:
+      - channel: 0
+        gain: -6.0
+        inverted: false
+      - channel: 1
+        gain: -6.0
+        inverted: false
+  to_10ch:
+    channels:
+      in: 2
+      out: 10
+    mapping:
+    - dest: 0
+      sources:
+      - channel: 0
+        gain: -120
+        inverted: false
+    - dest: 1
+      sources:
+      - channel: 1
+        gain: -120
+        inverted: false
+    - dest: 2
+      sources:
+      - channel: 0
+        gain: 0
+        inverted: false
+    - dest: 3
+      sources:
+      - channel: 1
+        gain: 0
+        inverted: false
+    - dest: 4
+      sources:
+      - channel: 0
+        gain: -120
+        inverted: false
+    - dest: 5
+      sources:
+      - channel: 1
+        gain: -120
+        inverted: false
+    - dest: 6
+      sources:
+      - channel: 0
+        gain: 0
+        inverted: false
+    - dest: 7
+      sources:
+      - channel: 1
+        gain: 0
+        inverted: false
+    - dest: 8
+      sources:
+      - channel: 0
+        gain: -6.0
+        inverted: false
+      - channel: 1
+        gain: -6.0
+        inverted: false
+    - dest: 9
+      sources:
+      - channel: 0
+        gain: -6.0
+        inverted: false
+      - channel: 1
+        gain: -6.0
+        inverted: false
+pipeline:
+- type: Mixer
+  name: mono_sum
+  bypassed: true
+- type: Filter
+  channels:
+  - 0
+  names:
+  - Main_Delay
+  - Headroom_Pad
+  - EQ_B3_42Hz
+  - EQ_B3_45Hz
+  - EQ_B3_71Hz
+  - EQ_B3_107Hz
+  - EQ_B3_161Hz
+  - EQ_B3_428Hz
+  - EQ_S1_40Hz_cut
+  - EQ_S1_61Hz_cut
+  - EQ_L4_20Hz
+  - EQ_L4_40Hz
+  - EQ_L4_52Hz
+  - EQ_L4_148Hz
+  - EQ_L4_157Hz
+  - EQ_L4_298Hz
+  - EQ_L5_39Hz
+  - EQ_L5_103Hz
+  - EQ_L7_386Hz
+  - EQ_L8_114Hz
+  - EQ_L9_700Hz
+  - EQ_V8_33Hz_cut
+  - EQ_V8_40Hz_cut
+  - EQ_V8_60Hz_cut
+  - EQ_V11_42Hz_boost
+  - EQ_V11_20_40Hz_cut
+  - EQ_V11_53Hz_comp_cut
+  - EQ_V8_100Hz_boost
+  - EQ_V10_105Hz_cut
+  - EQ_V8_500Hz_boost
+  - EQ_V8_L_220Hz_cut
+  - EQ_L10_34Hz_cut
+  - EQ_L10_415Hz_cut
+  - EQ_L11_1180Hz_cut
+  - EQ_C11_38Hz_cut
+  - EQ_L12_128Hz
+  - EQ_L12_241Hz
+  - EQ_C12_595Hz
+  - EQ_C13_53Hz
+  - EQ_C13_102Hz
+  - EQ_C13_216Hz_cut
+  - EQ_C13_677Hz_cut
+  - EQ_C15_450Hz
+  - EQ_C15_1000Hz
+  - EQ_C15_1410Hz
+  - EQ_L15_263Hz_cut
+  - EQ_L15_546Hz_cut
+  - EQ_HF_10k_cut
+  - EQ_L_344Hz
+  - EQ_L_420Hz
+  - EQ_L_537Hz
+  - EQ_L_847Hz
+  - EQ_L_1980Hz
+  - EQ_L_2638Hz
+  - EQ_L_2200_3000Hz_cut
+  - EQ_L_584Hz_boost
+  - EQ_L_HF2shelf
+  - EQ_L_3to6k_boost
+  - EQ_L_350Hz_cut
+  - EQ_L_496Hz_cut
+  - EQ_L_603Hz_cut
+  - EQ_L_740Hz_boost
+  - EQ_L_850Hz_cut
+  - EQ_L_1077Hz_boost
+  - EQ_L_3784Hz_cut
+  - EQ_L_4365Hz_boost
+  - EQ_L_4kHz_hump_cut
+  - EQ_L_5245Hz_cut
+  - EQ_L_6251Hz_cut
+  - EQ_L_HFshelf
+  - EQ_L_7500to11kHz_boost
+  - EQ_L_9kHz_cut
+  - EQ_L_10kHz_cut
+  - EQ_L_3to7k_boost
+  - EQ_UC_26Hz
+  - EQ_UC_41Hz_cut
+  - EQ_UC_45Hz
+  - EQ_UC_53Hz
+  - EQ_UC_96Hz
+  - EQ_UC_108Hz
+  - EQ_UC_174Hz
+  - EQ_UC_221Hz
+  - EQ_UC_662Hz
+  - EQ_UC_1039Hz
+  - EQ_UL_294Hz
+  - EQ_UL_461Hz
+  - EQ_UL_1781Hz_cut
+  - EQ_UL_6925Hz_cut
+  - EQ_UC_20Hz_cut
+  - EQ_UC_41Hz
+  - EQ_UL_764Hz
+  - EQ_UL_5879Hz
+  - EQ_UL_3548Hz
+  - EQ_UL_7465Hz
+  - EQ_UC_10573Hz
+  - EQ_UC_14772Hz
+  - EQ_UL_2991Hz_cut
+  - EQ_UC_23Hz
+- type: Filter
+  channels:
+  - 1
+  names:
+  - Main_Delay
+  - Headroom_Pad
+  - EQ_B3_42Hz
+  - EQ_B3_45Hz
+  - EQ_B3_71Hz
+  - EQ_B3_107Hz
+  - EQ_B3_161Hz
+  - EQ_S1_40Hz_cut
+  - EQ_S1_61Hz_cut
+  - EQ_R4_24Hz
+  - EQ_R4_45Hz
+  - EQ_R4_77Hz
+  - EQ_R4_108Hz
+  - EQ_R4_178Hz
+  - EQ_R4_232Hz
+  - EQ_R6_46Hz
+  - EQ_R6_63Hz
+  - EQ_R7_960Hz
+  - EQ_V8_33Hz_cut
+  - EQ_V8_40Hz_cut
+  - EQ_V8_60Hz_cut
+  - EQ_V11_42Hz_boost
+  - EQ_V11_20_40Hz_cut
+  - EQ_V11_53Hz_comp_cut
+  - EQ_V8_100Hz_boost
+  - EQ_V10_105Hz_cut
+  - EQ_V8_500Hz_boost
+  - EQ_C11_38Hz_cut
+  - EQ_R12_134Hz_cut
+  - EQ_R12_239Hz
+  - EQ_C12_595Hz
+  - EQ_C13_53Hz
+  - EQ_C13_102Hz
+  - EQ_C13_216Hz_cut
+  - EQ_C13_677Hz_cut
+  - EQ_R14_357Hz_cut
+  - EQ_C15_450Hz
+  - EQ_C15_1000Hz
+  - EQ_C15_1410Hz
+  - EQ_R15_163Hz
+  - EQ_R15_275Hz
+  - EQ_HF_10k_cut
+  - EQ_R5_3031Hz
+  - EQ_R_416Hz
+  - EQ_R_565Hz
+  - EQ_R_863Hz
+  - EQ_R_1961Hz
+  - EQ_R_2638Hz
+  - EQ_R_283Hz_boost
+  - EQ_R_271Hz_boost
+  - EQ_R_451Hz_cut
+  - EQ_R_1220Hz_boost
+  - EQ_R_HF2shelf
+  - EQ_R_2009Hz_boost
+  - EQ_R_4277Hz_boost
+  - EQ_R_4340Hz_boost2
+  - EQ_R_4kHz_hump_cut
+  - EQ_R_4927Hz_cut
+  - EQ_R_280Hz_cut
+  - EQ_R_311Hz_cut
+  - EQ_R_740Hz_boost
+  - EQ_R_871Hz_cut
+  - EQ_R_1029Hz_boost
+  - EQ_R_1163Hz_cut
+  - EQ_R_1613Hz_boost
+  - EQ_R_2632Hz_cut
+  - EQ_R_3227Hz_boost
+  - EQ_R_7211Hz_cut
+  - EQ_R_HFshelf
+  - EQ_R_9kHz_cut
+  - EQ_R_10kHz_cut
+  - EQ_R_3to7k_boost
+  - EQ_UC_26Hz
+  - EQ_UC_41Hz_cut
+  - EQ_UC_45Hz
+  - EQ_UC_53Hz
+  - EQ_UC_96Hz
+  - EQ_UC_108Hz
+  - EQ_UC_174Hz
+  - EQ_UC_221Hz
+  - EQ_UC_662Hz
+  - EQ_UC_1039Hz
+  - EQ_UR_265Hz
+  - EQ_UR_428Hz
+  - EQ_UC_20Hz_cut
+  - EQ_UC_41Hz
+  - EQ_UR_1441Hz
+  - EQ_UR_3159Hz
+  - EQ_UR_4890Hz
+  - EQ_UR_4444Hz_cut
+  - EQ_UR_16589Hz
+  - EQ_UR_15389Hz
+  - EQ_UR_1554Hz_cut
+  - EQ_UR_5491Hz
+  - EQ_UC_10573Hz
+  - EQ_UC_14772Hz
+  - EQ_UR_5271Hz_cut
+  - EQ_UC_23Hz
+- type: Mixer
+  name: to_10ch
+- type: Filter
+  channels:
+  - 6
+  names:
+  - Main_HPF_stage1
+  - Main_HPF_stage2
+  - LPF_3000_stage1
+  - LPF_3000_stage2
+- type: Filter
+  channels:
+  - 7
+  names:
+  - Main_HPF_stage1
+  - Main_HPF_stage2
+  - LPF_3000_stage1
+  - LPF_3000_stage2
+- type: Filter
+  channels:
+  - 2
+  names:
+  - HPF_3000_stage1
+  - HPF_3000_stage2
+  - HF_Invert
+- type: Filter
+  channels:
+  - 3
+  names:
+  - HPF_3000_stage1
+  - HPF_3000_stage2
+  - HF_Invert
+- type: Filter
+  channels:
+  - 8
+  names:
+  - Sub_LPF_stage1
+  - Sub_LPF_stage2
+  - Sub_Notch_46Hz
+  - Sub_Notch_65Hz
+  - Sub_Phase_L
+  - Sub_Delay_L
+- type: Filter
+  channels:
+  - 9
+  names:
+  - Sub_LPF_stage1
+  - Sub_LPF_stage2
+  - Sub_Notch_46Hz
+  - Sub_Notch_65Hz
+  - Sub_Phase_R
+  - Sub_Delay_R

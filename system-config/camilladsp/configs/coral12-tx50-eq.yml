@@ -1,0 +1,372 @@
+---
+# CamillaDSP Configuration for Coral 12 TX-50 + MK sub
+# ПОЛНАЯ ПЕРЕСБОРКА с нуля (Oct 27 2026) по замеру КАЛИБРОВАННЫМ микрофоном,
+# без какого-либо EQ (raw, профиль fullrange) - предыдущие фильтры, построенные
+# по некалиброванному микрофону, полностью заменены, а не достроены поверх.
+# Target: плоско 200-3000 Hz (референс по среднему в этой полосе), мягкий
+# спад -6 dB от 3 кГц к 20 кГц (чтобы не задирать верхи экстремально).
+
+devices:
+  samplerate: 48000
+  chunksize: 1024
+  target_level: 2048
+  adjust_period: 10
+  enable_rate_adjust: true
+  capture:
+    type: Alsa
+    channels: 2
+    device: "hw:Loopback,1,0"  # ALSA Loopback capture
+    format: S32_LE
+  playback:
+    type: Alsa
+    channels: 10
+    device: "hw:USB,0"  # Scarlett 18i20 USB - 10 каналов
+    format: S32_LE
+
+filters:
+  EQ_L_23Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 23.3
+      q: 2.016
+      gain: 4.00
+  EQ_L_62Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 61.7
+      q: 2.016
+      gain: -7.64
+  EQ_L_86Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 86.0
+      q: 2.871
+      gain: 4.00
+  EQ_L_226Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 226.3
+      q: 2.456
+      gain: 4.00
+  EQ_L_1318Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 1317.5
+      q: 3.000
+      gain: -3.55
+  EQ_L_3134Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 3133.6
+      q: 2.145
+      gain: 4.00
+  EQ_L_6089Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 6088.7
+      q: 1.119
+      gain: -8.79
+  EQ_L_9390Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 9390.1
+      q: 2.456
+      gain: -3.83
+  EQ_L_14274Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 14274.0
+      q: 1.902
+      gain: 4.00
+  EQ_L_18780Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 18780.2
+      q: 2.016
+      gain: 4.00
+  EQ_R_24Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 23.5
+      q: 2.145
+      gain: 4.00
+  EQ_R_65Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 65.4
+      q: 1.478
+      gain: -9.38
+  EQ_R_92Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 92.4
+      q: 3.000
+      gain: 4.00
+  EQ_R_165Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 164.7
+      q: 3.000
+      gain: 4.00
+  EQ_R_302Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 302.0
+      q: 2.016
+      gain: 2.64
+  EQ_R_1280Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 1280.0
+      q: 3.000
+      gain: -3.75
+  EQ_R_1660Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 1660.0
+      q: 3.000
+      gain: 3.70
+  EQ_R_2348Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 2347.5
+      q: 3.000
+      gain: -3.55
+  EQ_R_4695Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 4695.1
+      q: 1.707
+      gain: 4.00
+  EQ_R_6834Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 6834.4
+      q: 1.478
+      gain: -9.25
+  EQ_R_9390Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 9390.1
+      q: 2.648
+      gain: -3.85
+  EQ_R_13736Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 13736.4
+      q: 1.902
+      gain: 4.00
+  EQ_R_18511Hz:
+    type: Biquad
+    parameters:
+      type: Peaking
+      freq: 18511.0
+      q: 2.016
+      gain: 4.00
+
+  # ФНЧ для сабвуферов (выходы 9-10), 24 dB/okt (Linkwitz-Riley 4th order).
+  # Частоту среза можно менять live через CamillaDSP GUI (camillagui).
+  Sub_LPF_stage1:
+    type: Biquad
+    parameters:
+      type: Lowpass
+      freq: 80
+      q: 0.707
+  Sub_LPF_stage2:
+    type: Biquad
+    parameters:
+      type: Lowpass
+      freq: 80
+      q: 0.707
+
+  # Фаза и задержка каждого сабвуфера НЕЗАВИСИМО (2026-11-08) - сабы стоят
+  # на разном расстоянии от слушателя (физически не выровнять), поэтому
+  # общего фильтра на оба канала недостаточно. Управляется live через
+  # веб-интерфейс aether-player (два отдельных слайдера - Л и П саб).
+  Sub_Phase_L:
+    type: Gain
+    parameters:
+      gain: 0
+      inverted: true
+      mute: false
+      scale: dB
+  Sub_Delay_L:
+    type: Delay
+    parameters:
+      delay: 2.2
+      unit: ms
+      subsample: true
+  Sub_Phase_R:
+    type: Gain
+    parameters:
+      gain: 0
+      inverted: true
+      mute: false
+      scale: dB
+  Sub_Delay_R:
+    type: Delay
+    parameters:
+      delay: 3.8
+      unit: ms
+      subsample: true
+
+mixers:
+  # Суммирование L+R в моно для кнопки MONO в веб-интерфейсе (bypassed по умолчанию)
+  mono_sum:
+    channels:
+      in: 2
+      out: 2
+    mapping:
+      - dest: 0
+        sources:
+          - channel: 0
+            gain: -6.0
+            inverted: false
+          - channel: 1
+            gain: -6.0
+            inverted: false
+      - dest: 1
+        sources:
+          - channel: 0
+            gain: -6.0
+            inverted: false
+          - channel: 1
+            gain: -6.0
+            inverted: false
+
+  # Scarlett 18i20 routing: 3-4=ВЧ, 5-6=СЧ/fullrange, 7-8=НЧ, 9-10=Сабвуфер
+  # (нечетные=Left, четные=Right). Coral 12 TX-50 полнодиапазонный + встроенный
+  # сабвуфер идёт на СЧ-выходы (5-6 = индексы 4-5).
+  stereo_to_10ch:
+    channels:
+      in: 2
+      out: 10
+    mapping:
+      - dest: 0    # Output 1 (не используется)
+        sources:
+          - channel: 0
+            gain: -120  # Заглушка
+            inverted: false
+      - dest: 1    # Output 2 (не используется)
+        sources:
+          - channel: 1
+            gain: -120  # Заглушка
+            inverted: false
+      - dest: 2    # Output 3, ВЧ-L (не используется этим пресетом)
+        sources:
+          - channel: 0
+            gain: -120  # Заглушка
+            inverted: false
+      - dest: 3    # Output 4, ВЧ-R (не используется этим пресетом)
+        sources:
+          - channel: 1
+            gain: -120  # Заглушка
+            inverted: false
+      - dest: 4    # Output 5, СЧ-L
+        sources:
+          - channel: 0
+            gain: 0
+            inverted: false
+      - dest: 5    # Output 6, СЧ-R
+        sources:
+          - channel: 1
+            gain: 0
+            inverted: false
+      - dest: 6    # Output 7, НЧ-L (не используется этим пресетом)
+        sources:
+          - channel: 0
+            gain: -120  # Заглушка
+            inverted: false
+      - dest: 7    # Output 8, НЧ-R (не используется этим пресетом)
+        sources:
+          - channel: 1
+            gain: -120  # Заглушка
+            inverted: false
+      - dest: 8    # Output 9, Сабвуфер-L (моно-сумма L+R)
+        sources:
+          - channel: 0
+            gain: -6.0
+            inverted: false
+          - channel: 1
+            gain: -6.0
+            inverted: false
+      - dest: 9    # Output 10, Сабвуфер-R (та же моно-сумма L+R)
+        sources:
+          - channel: 0
+            gain: -6.0
+            inverted: false
+          - channel: 1
+            gain: -6.0
+            inverted: false
+
+pipeline:
+  - type: Mixer
+    name: mono_sum
+    bypassed: true
+  - type: Mixer
+    name: stereo_to_10ch
+  - type: Filter
+    channels: [4]
+    names:
+      - EQ_L_23Hz
+      - EQ_L_62Hz
+      - EQ_L_86Hz
+      - EQ_L_226Hz
+      - EQ_L_1318Hz
+      - EQ_L_3134Hz
+      - EQ_L_6089Hz
+      - EQ_L_9390Hz
+      - EQ_L_14274Hz
+      - EQ_L_18780Hz
+  - type: Filter
+    channels: [5]
+    names:
+      - EQ_R_24Hz
+      - EQ_R_65Hz
+      - EQ_R_92Hz
+      - EQ_R_165Hz
+      - EQ_R_302Hz
+      - EQ_R_1280Hz
+      - EQ_R_1660Hz
+      - EQ_R_2348Hz
+      - EQ_R_4695Hz
+      - EQ_R_6834Hz
+      - EQ_R_9390Hz
+      - EQ_R_13736Hz
+      - EQ_R_18511Hz
+  - type: Filter
+    channels: [8]
+    names:
+      - Sub_LPF_stage1
+      - Sub_LPF_stage2
+      - Sub_Phase_L
+      - Sub_Delay_L
+  - type: Filter
+    channels: [9]
+    names:
+      - Sub_LPF_stage1
+      - Sub_LPF_stage2
+      - Sub_Phase_R
+      - Sub_Delay_R

@@ -1,0 +1,1689 @@
+# v7 (2026-11-26) - копия v6 + EQ_L9_700Hz (-2.0дБ) в канал 0 после
+# EQ_L8_114Hz по RoomSim. Пик стека не меняется (общий максимум +2.57дБ,
+# справа на 46Гц) - проверено отдельно по формулам RBJ cookbook перед
+# активацией.
+#
+# v6 (2026-11-26) - копия v5 + EQ_L8_114Hz (-2.0дБ) в канал 0 после
+# EQ_L7_386Hz по RoomSim. Пик стека: слева +3.43 -> +2.43дБ на ~103Гц;
+# общий максимум теперь +2.57дБ (справа, 46Гц) - проверено отдельно по
+# формулам RBJ cookbook перед активацией.
+#
+# v5 (2026-11-26) - копия v4 + 2 новых фильтра по RoomSim: EQ_L7_386Hz
+# (+2.0дБ) в канал 0 после EQ_L5_103Hz; EQ_R7_960Hz (-2.0дБ) в канал 1 после
+# EQ_R6_63Hz. По заявлению RoomSim пик стека не меняется (+3.43дБ слева на
+# ~104Гц) - проверено отдельно по формулам RBJ cookbook перед активацией.
+#
+# v4 (2026-11-26) - копия v3 + 4 новых буста по RoomSim: EQ_L5_39Hz (+3.0дБ),
+# EQ_L5_103Hz (+3.0дБ) в канал 0 после EQ_L4_298Hz; EQ_R6_46Hz (+6.0дБ),
+# EQ_R6_63Hz (+4.0дБ) в канал 1 после EQ_R4_232Hz. По заявлению RoomSim запас
+# до клиппинга становится -3.4дБ (т.е. суммарный пик стека ~+8.0дБ при
+# потолке ~11.4дБ) - проверено отдельно по формулам RBJ cookbook перед
+# активацией.
+#
+# v3 (2026-11-26) - копия altec601b-biamp-3000hz-v2.yml + правка после снятия
+# аппаратного ФНЧ на Сабе 1 (ручка усилителя была выставлена на 160 Гц,
+# ограничивала его сверху сама; после снятия ограничения контрольный REW
+# показал горбы +5..+7дБ на 40 и 60 Гц). По предложению RoomSim добавлены
+# EQ_S1_40Hz_cut (-5.0дБ) и EQ_S1_61Hz_cut (-5.5дБ) на оба канала (0,1) сразу
+# после EQ_B3_428Hz, и срезан EQ_L4_52Hz с -6.5 до -3.0дБ (чтобы не
+# складывать два близких по частоте среза). Sub_Delay_L=3.0мс,
+# Sub_Phase_L/R=inverted:false - без изменений относительно v2. Только срезы,
+# запас по клиппингу не меняется.
+description: null
+devices:
+  adjust_period: 10
+  capture:
+    channels: 2
+    device: hw:Loopback,1,0
+    format: S32_LE
+    labels: null
+    link_mute_control: null
+    link_volume_control: null
+    stop_on_inactive: null
+    type: Alsa
+  capture_samplerate: null
+  chunksize: 1024
+  enable_rate_adjust: true
+  multithreaded: null
+  playback:
+    channels: 10
+    device: hw:USB,0
+    format: S32_LE
+    type: Alsa
+  queuelimit: null
+  rate_measure_interval: null
+  samplerate: 48000
+  silence_threshold: null
+  silence_timeout: null
+  stop_on_rate_change: null
+  target_level: 2048
+  volume_limit: null
+  volume_ramp_time: null
+  worker_threads: null
+filters:
+  # Задержка ОБЕИХ основных колонок (ВЧ+НЧ вместе, одно значение на канал,
+  # 2026-11-08) - добавлена после того, как сабы переставили на разное
+  # расстояние от слушателя (Л 2.7м, П 2.1м) и бас по АЧХ заметно
+  # просел. Sub_Delay_L/R может только ДОБАВЛЯТЬ задержку сабам (не может
+  # "опередить" время) - если по факту нужно наоборот притормозить
+  # колонки относительно сабов, то это единственный способ. Применяется
+  # ДО разделения на ВЧ/НЧ (до to_10ch), поэтому твитер и вуфer остаются
+  # взаимно выровненными на своём кроссовере 3000Гц - сдвигается только
+  # пара целиком относительно сабов. 0мс по умолчанию (без изменений
+  # текущего звучания) - настраивается live через веб-интерфейс.
+  Main_Delay:
+    description: null
+    parameters:
+      delay: 0.2
+      subsample: true
+      unit: ms
+    type: Delay
+  # Запас по уровню (headroom) перед всей EQ-цепочкой.
+  # 2026-11-02: -3дБ, из-за пиков +14-16дБ на 31Гц и 131Гц (клиппинг
+  # подтверждён в логах CamillaDSP).
+  # 2026-11-05/06: -3дБ оказалось недостаточно на реально горячем басовом
+  # материале - зафиксированы пики клиппинга до +9.92дБ (313%) на канале 6
+  # (НЧ-L), суммарно ~4500 случаев за одну прослушку. Расширено до -9дБ
+  # (вместе со срезом EQ_L_131Hz_boost 14->8дБ, см. комментарий там) -
+  # новый теоретический пик стека ~+4.2дБ на 31Гц вместо +11.4дБ на 131Гц.
+  # Не даёт 100% гарантии на экстремально горячем материале, но снижает
+  # серьёзность многократно. Не меняет ФОРМУ коррекции, только общий
+  # уровень - компенсировать громкость на усилителе (+9дБ суммарно
+  # относительно до-пэдовой версии, +6дБ сверх уже сделанных +3дБ).
+  # 2026-11-13: расширено до -12дБ (ещё -3дБ) по прямому запросу - у 98Гц
+  # ("sub on top") остаточный провал ~8дБ на обоих каналах, а старый пад
+  # -9дБ уже не оставлял запаса слева (пик стека 11.15дБ, потолок ~11.4дБ).
+  # Доп. -3дБ пада освободили ровно столько, чтобы безопасно добавить ещё
+  # +3дБ на 98Гц слева (13->16) и +7.6дБ справа (4.4->12) - пик стека обоих
+  # каналов вышел на ~11.3-11.35дБ, тот же проверенный потолок. Требует
+  # ещё +3дБ громкости на усилителе сверх уже сделанных +9дБ (итого +12дБ
+  # относительно самой первой до-пэдовой версии).
+  Headroom_Pad:
+    description: null
+    parameters:
+      gain: -12.0
+      inverted: false
+      mute: false
+      scale: dB
+    type: Gain
+  HPF_3000_stage1:
+    description: null
+    parameters:
+      freq: 3000
+      q: 0.707
+      type: Highpass
+    type: Biquad
+  HPF_3000_stage2:
+    description: null
+    parameters:
+      freq: 3000
+      q: 0.707
+      type: Highpass
+    type: Biquad
+  LPF_3000_stage1:
+    description: null
+    parameters:
+      freq: 3000
+      q: 0.707
+      type: Lowpass
+    type: Biquad
+  LPF_3000_stage2:
+    description: null
+    parameters:
+      freq: 3000
+      q: 0.707
+      type: Lowpass
+    type: Biquad
+  # ФНЧ для сабвуферов (выходы 9-10), 24 dB/okt (Linkwitz-Riley 4th order).
+  # Частоту среза можно менять live через CamillaDSP GUI (camillagui).
+  Sub_LPF_stage1:
+    description: null
+    parameters:
+      freq: 80
+      q: 0.707
+      type: Lowpass
+    type: Biquad
+  Sub_LPF_stage2:
+    description: null
+    parameters:
+      freq: 80
+      q: 0.707
+      type: Lowpass
+    type: Biquad
+  # Фаза и задержка каждого сабвуфера НЕЗАВИСИМО (2026-11-08) - сабы стоят
+  # на разном расстоянии от слушателя (левый 2.7м, правый 2.1м, физически
+  # не выровнять), поэтому общего фильтра на оба канала недостаточно -
+  # разница ~0.6м даёт ~1.75мс рассинхронизации между сабами. Управляется
+  # live через веб-интерфейс aether-player (два отдельных слайдера - Л и П).
+  # 2026-11-26 (пресет -v2, финальный расчёт RoomSim по замерам эмуляции
+  # пресета + Scarlett у ноутбука, микрофон EMM-6 с калибровкой): инверсия
+  # обоих сабов снята - при текущей расстановке (сабы на фронтах) инверсия
+  # гасила сумму саб+фронт около 100Гц, и провал "перекрикивался" подъёмом
+  # EQ +18-23дБ, упираясь в Headroom_Pad (-12дБ). Задержка Саба 1
+  # (=Sub_Delay_L, выход 9) 3мс - для лучшего сведения без инверсии.
+  Sub_Phase_L:
+    description: null
+    parameters:
+      gain: 0
+      inverted: false
+      mute: false
+      scale: dB
+    type: Gain
+  Sub_Delay_L:
+    description: null
+    parameters:
+      delay: 3.0
+      subsample: true
+      unit: ms
+    type: Delay
+  Sub_Phase_R:
+    description: null
+    parameters:
+      gain: 0
+      inverted: false
+      mute: false
+      scale: dB
+    type: Gain
+  Sub_Delay_R:
+    description: null
+    parameters:
+      delay: 0
+      subsample: true
+      unit: ms
+    type: Delay
+  # 2026-11-26 (пресет -v2, финальный расчёт RoomSim): аппаратная полярность
+  # твиттеров возвращена к исходной (не инвертирована) - правильная
+  # акустическая полярность ВЧ относительно НЧ теперь задаётся здесь, в DSP,
+  # а не проводами. Применяется на каналах [2]/[3] (ВЧ-L/R) после HPF_3000.
+  HF_Invert:
+    description: null
+    parameters:
+      gain: 0
+      inverted: true
+      mute: false
+      scale: dB
+    type: Gain
+  # Новый бас (2026-11-26, пресет -v2, финальный расчёт RoomSim: эмуляция
+  # пресета CamillaDSP + Scarlett у ноутбука, микрофон EMM-6 с калибровкой,
+  # основная точка; ВЧ сверены с REW 15.11 через RPi, ±1.4дБ на 2-18кГц).
+  # Полностью заменяет все старые бас-фильтры <=250Гц (сняты из pipeline,
+  # определения оставлены ниже на случай возврата). EQ_B3_* общие для L и R,
+  # EQ_L4_*/EQ_R4_* - по каналам, EQ_HF_10k_cut общий. Headroom: бас-часть
+  # сама по себе даёт пик всего ~0.9дБ (L) / -0.3дБ (R) при пэде -12дБ -
+  # проверено по RBJ cookbook, с огромным запасом.
+  EQ_B3_42Hz:
+    description: null
+    parameters:
+      freq: 41.6
+      q: 2.51
+      type: Peaking
+      gain: 3.6
+    type: Biquad
+  EQ_B3_45Hz:
+    description: null
+    parameters:
+      freq: 45.3
+      q: 3.01
+      type: Peaking
+      gain: 5.2
+    type: Biquad
+  EQ_B3_71Hz:
+    description: null
+    parameters:
+      freq: 71.0
+      q: 6.0
+      type: Peaking
+      gain: -5.4
+    type: Biquad
+  EQ_B3_107Hz:
+    description: null
+    parameters:
+      freq: 106.7
+      q: 0.74
+      type: Peaking
+      gain: 11.1
+    type: Biquad
+  EQ_B3_161Hz:
+    description: null
+    parameters:
+      freq: 160.6
+      q: 2.28
+      type: Peaking
+      gain: 3.4
+    type: Biquad
+  EQ_B3_428Hz:
+    description: null
+    parameters:
+      freq: 427.5
+      q: 6.0
+      type: Peaking
+      gain: -3.1
+    type: Biquad
+  EQ_S1_40Hz_cut:
+    description: null
+    parameters:
+      freq: 40.0
+      q: 6.0
+      type: Peaking
+      gain: -5.0
+    type: Biquad
+  EQ_S1_61Hz_cut:
+    description: null
+    parameters:
+      freq: 61.0
+      q: 6.0
+      type: Peaking
+      gain: -5.5
+    type: Biquad
+  EQ_L7_386Hz:
+    description: null
+    parameters:
+      freq: 386.0
+      q: 5.0
+      type: Peaking
+      gain: 2.0
+    type: Biquad
+  EQ_L8_114Hz:
+    description: null
+    parameters:
+      freq: 114.0
+      q: 5.0
+      type: Peaking
+      gain: -2.0
+    type: Biquad
+  EQ_L9_700Hz:
+    description: null
+    parameters:
+      freq: 700.0
+      q: 6.0
+      type: Peaking
+      gain: -2.0
+    type: Biquad
+  EQ_R7_960Hz:
+    description: null
+    parameters:
+      freq: 960.0
+      q: 5.0
+      type: Peaking
+      gain: -2.0
+    type: Biquad
+  EQ_HF_10k_cut:
+    description: null
+    parameters:
+      freq: 10037
+      q: 2.81
+      type: Peaking
+      gain: -3.2
+    type: Biquad
+  EQ_L4_20Hz:
+    description: null
+    parameters:
+      freq: 20.0
+      q: 0.65
+      type: Peaking
+      gain: -4.9
+    type: Biquad
+  EQ_L4_40Hz:
+    description: null
+    parameters:
+      freq: 40.5
+      q: 4.0
+      type: Peaking
+      gain: 3.0
+    type: Biquad
+  EQ_L4_52Hz:
+    description: null
+    parameters:
+      freq: 51.8
+      q: 4.57
+      type: Peaking
+      gain: -3.0
+    type: Biquad
+  EQ_L4_148Hz:
+    description: null
+    parameters:
+      freq: 148.3
+      q: 5.02
+      type: Peaking
+      gain: -5.7
+    type: Biquad
+  EQ_L4_157Hz:
+    description: null
+    parameters:
+      freq: 156.9
+      q: 0.98
+      type: Peaking
+      gain: 3.0
+    type: Biquad
+  EQ_L4_298Hz:
+    description: null
+    parameters:
+      freq: 298.1
+      q: 5.01
+      type: Peaking
+      gain: -2.5
+    type: Biquad
+  EQ_R4_24Hz:
+    description: null
+    parameters:
+      freq: 24.0
+      q: 0.55
+      type: Peaking
+      gain: -6.1
+    type: Biquad
+  EQ_R4_45Hz:
+    description: null
+    parameters:
+      freq: 45.1
+      q: 4.01
+      type: Peaking
+      gain: 3.0
+    type: Biquad
+  EQ_R4_77Hz:
+    description: null
+    parameters:
+      freq: 76.6
+      q: 2.51
+      type: Peaking
+      gain: -8.0
+    type: Biquad
+  EQ_R4_108Hz:
+    description: null
+    parameters:
+      freq: 108.4
+      q: 1.98
+      type: Peaking
+      gain: 3.0
+    type: Biquad
+  EQ_R4_178Hz:
+    description: null
+    parameters:
+      freq: 177.9
+      q: 4.78
+      type: Peaking
+      gain: -9.3
+    type: Biquad
+  EQ_R4_232Hz:
+    description: null
+    parameters:
+      freq: 232.0
+      q: 4.16
+      type: Peaking
+      gain: -5.4
+    type: Biquad
+  EQ_L5_39Hz:
+    description: null
+    parameters:
+      freq: 39.0
+      q: 6.0
+      type: Peaking
+      gain: 3.0
+    type: Biquad
+  EQ_L5_103Hz:
+    description: null
+    parameters:
+      freq: 103.0
+      q: 6.0
+      type: Peaking
+      gain: 3.0
+    type: Biquad
+  EQ_R6_46Hz:
+    description: null
+    parameters:
+      freq: 45.5
+      q: 5.2
+      type: Peaking
+      gain: 6.0
+    type: Biquad
+  EQ_R6_63Hz:
+    description: null
+    parameters:
+      freq: 63.0
+      q: 5.3
+      type: Peaking
+      gain: 4.0
+    type: Biquad
+  EQ_R5_402Hz:
+    description: null
+    parameters:
+      freq: 402
+      q: 5.03
+      type: Peaking
+      gain: -1.4
+    type: Biquad
+  EQ_R5_3031Hz:
+    description: null
+    parameters:
+      freq: 3031
+      q: 5.02
+      type: Peaking
+      gain: -3.7
+    type: Biquad
+  # EQ колонок Altec 601B (ВЧ+НЧ биамп) + саб, по замеру калиброванным микрофоном
+  # 2026-11-01 при финализированной фазе/задержке саба (инверсия, 1.4 мс).
+  # Применяется ДО разделения на ВЧ/НЧ (на исходных каналах 0/1), поэтому
+  # одинаково формирует то, что уйдёт в оба драйвера через кроссовер.
+  # Зона 20-300 Гц не эквализируется - там узкий провал деструктивной
+  # интерференции саб+колонка, который EQ не лечит (см. фазу/задержку выше).
+  EQ_L_344Hz:
+    description: null
+    parameters:
+      freq: 344.4
+      q: 5.614
+      type: Peaking
+      gain: -2.64
+    type: Biquad
+  EQ_L_420Hz:
+    description: null
+    parameters:
+      freq: 419.7
+      q: 6.000
+      type: Peaking
+      gain: 1.62
+    type: Biquad
+  EQ_L_537Hz:
+    description: null
+    parameters:
+      freq: 537.3
+      q: 4.290
+      type: Peaking
+      gain: -3.67
+    type: Biquad
+  EQ_L_847Hz:
+    description: null
+    parameters:
+      freq: 846.5
+      q: 4.098
+      type: Peaking
+      gain: -4.20
+    type: Biquad
+  EQ_L_1980Hz:
+    description: null
+    parameters:
+      freq: 1980.3
+      q: 2.094
+      type: Peaking
+      gain: 3.81
+    type: Biquad
+  EQ_L_2638Hz:
+    description: null
+    parameters:
+      freq: 2637.6
+      q: 4.290
+      type: Peaking
+      gain: -2.44
+    type: Biquad
+  # Полоса 2.2-3кГц слева, -3дБ (2026-11-02), по прямому запросу.
+  EQ_L_2200_3000Hz_cut:
+    description: null
+    parameters:
+      freq: 2569.0
+      q: 3.211
+      type: Peaking
+      gain: -3.00
+    type: Biquad
+  # Правки по результатам прослушивания нового пресета (2026-11-01):
+  # 1) срезать резонансный горб 63-64 Гц (-5 дБ)
+  # 2) приподнять широкую впадину 86-200 Гц (L +14 дБ, R +10 дБ)
+  # 3) развернуть верх: ровно на 3 кГц, подъём до +12 дБ к 20 кГц (вместо
+  #    прежнего спада) - заменяет все предыдущие ВЧ-фильтры >3000 Гц одним
+  #    Highshelf на каждый канал (freq=7400, q=0.78 даёт 0.00dB@3кГц и
+  #    +12.04dB@20кГц - численно проверено по формуле RBJ cookbook).
+  EQ_L_63Hz:
+    description: null
+    parameters:
+      freq: 63.5
+      q: 2.0
+      type: Peaking
+      gain: -5.00
+    type: Biquad
+  # Правки 2026-11-03 (по запросу):
+  # - 64Гц: второй срез -5дБ поверх уже стоящего EQ_L_63Hz (итого -10дБ там).
+  # - 44Гц +4.53дБ: запрошено было +7дБ, но это выводило суммарный пик стека
+  #   на +15.7дБ - та же опасная зона, что уже вызывала клиппинг раньше
+  #   (см. EQ_L_88Hz_boost). Срезал до максимума, при котором локальный пик
+  #   не превышает уже принятый потолок - компромисс, не ноль.
+  # - 85Гц: сначала +4.84дБ по той же причине (запрошено было +10дБ).
+  #   Позже (тот же день) запрос "84Гц +8дБ" - по факту тот же самый горб
+  #   (Q=5 на 84/85Гц неразличимы), поэтому не стекался отдельным фильтром,
+  #   а итоговый гейн этого фильтра поднят до +8дБ. Проверено: глобальный
+  #   пик цепочки поднимается только до ~11.4дБ - безопасно.
+  EQ_L_64Hz_cut2:
+    description: null
+    parameters:
+      freq: 64.0
+      q: 5.0
+      type: Peaking
+      gain: -5.00
+    type: Biquad
+  # Узкополосный срез 76Гц слева (2026-11-13, по запросу). Срез 81-82Гц
+  # из того же сообщения был ошибкой пользователя (на самом деле имелись
+  # в виду 112 и 142Гц) - откатан, см. EQ_L_112Hz_cut/EQ_L_142Hz_cut ниже.
+  EQ_L_76Hz_cut:
+    description: null
+    parameters:
+      freq: 76.0
+      q: 6.0
+      type: Peaking
+      gain: -6.00
+    type: Biquad
+  EQ_L_85Hz_boost:
+    description: null
+    parameters:
+      freq: 85.0
+      q: 5.0
+      type: Peaking
+      gain: 8.00
+    type: Biquad
+  EQ_L_44Hz_boost:
+    description: null
+    parameters:
+      freq: 44.0
+      q: 5.0
+      type: Peaking
+      gain: 4.53
+    type: Biquad
+  # Срезано 14 -> 8дБ (2026-11-05/06): этот фильтр один создавал почти весь
+  # опасный пик стека (+14дБ вклад на 130.7Гц из суммарных +11.4дБ) -
+  # основная причина реального клиппинга (до +9.92дБ/313%, канал 6/НЧ-L).
+  # Просадка 86-200Гц теперь скорректирована не полностью (по выбору
+  # пользователя - компромисс вместо увеличения Headroom_Pad до -15дБ,
+  # что требовало бы слишком много громкости на усилителе).
+  EQ_L_131Hz_boost:
+    description: null
+    parameters:
+      freq: 131.1
+      q: 1.15
+      type: Peaking
+      gain: 8.00
+    type: Biquad
+  # Плоский провал 180-247Гц слева, +4дБ (2026-11-03, по запросу).
+  # Центр = геом. середина диапазона (210.9Гц), Q подобрана под его ширину
+  # (67Гц). Проверено по стеку: глобальный пик цепочки поднимается всего
+  # с 10.81дБ до 11.19дБ (у соседнего пика на 131Гц) - далеко от потолка
+  # клиппинга, применено на полную запрошенную величину.
+  EQ_L_211Hz_boost:
+    description: null
+    parameters:
+      freq: 210.9
+      q: 3.15
+      type: Peaking
+      gain: 4.00
+    type: Biquad
+  # Сабвуферы переставлены на верх фронтальных колонок (2026-11-11/12,
+  # замер "L/R sub on top"). Близкое акустическое соединение саб+колонка
+  # полностью изменило картину НЧ - новые корректировки поверх всего
+  # уже существующего стека (headroom проверен по всему стеку сразу,
+  # пик поднимается всего до ~7.1дБ у L / ~5.3дБ у R - безопасно).
+  # 1) 30Гц -11дБ и 40Гц -8дБ - по прямому запросу (пики от нового
+  #    близкого соединения саба с колонкой).
+  # 2) 60Гц и ~98Гц ("провалы на 60 и 90Гц") - подняты до разумного предела
+  #    по замеру; асимметрия L/R оценена явно: слева провалы ГОРАЗДО
+  #    глубже (60Гц: L -67.68дБ vs R -73.05дБ; 98Гц: L -62.58дБ vs
+  #    R -68.72дБ), поэтому слева подъём больше.
+  # 3) 179Гц - слева провал (+6.2дБ), справа ровно наоборот пик (-6.5дБ) -
+  #    зеркальная асимметрия между каналами на одной и той же частоте.
+  # 4) 584Гц слева - пологий широкий провал, +4дБ.
+  EQ_L_30Hz_subtop_cut:
+    description: null
+    parameters:
+      freq: 30.5
+      q: 4.5
+      type: Peaking
+      gain: -11.00
+    type: Biquad
+  EQ_L_40Hz_subtop_cut:
+    description: null
+    parameters:
+      freq: 40.0
+      q: 3.0
+      type: Peaking
+      gain: -8.00
+    type: Biquad
+  EQ_L_60Hz_boost2:
+    description: null
+    parameters:
+      freq: 60.4
+      q: 4.8
+      type: Peaking
+      gain: 5.30
+    type: Biquad
+  # Повторный замер 2026-11-11 показал, что +9дБ закрыли провал на ~100Гц
+  # лишь частично (остаточная просадка ~6.3дБ относительно плечей 82-114Гц:
+  # акустический ноль от близкой связи саба+колонки, EQ не лечит его
+  # полностью). Добавлено ещё +4дБ (9->13) - именно столько позволяет
+  # запас headroom без повторения риска клиппинга (пик стека L поднимается
+  # до ~11.1дБ, т.е. остаётся чуть ниже уже проверенного на практике
+  # потолка ~11.4дБ у правки 85Гц). Полностью не долечено (нужно было бы
+  # ещё ~2.3дБ), но дальше - в опасную зону.
+  # 2026-11-13: по свежему замеру провал на 98Гц всё ещё ~8дБ с обеих
+  # сторон. Расширили Headroom_Pad до -12дБ специально под это, что
+  # освободило ещё +3дБ запаса слева - добавлено (13->16). Итоговый пик
+  # стека L ~11.35дБ - на том же проверенном потолке. Полностью 8дБ не
+  # закрыть даже так (не хватает ~2дБ), но это предел без ухода в
+  # по-настоящему опасную зону.
+  # 2026-11-13 (повторно, тот же день): обнаружился ещё и провал 94Гц
+  # -6дБ - это соседнее плечо того же провала, всего 5.3Гц от центра
+  # (99.3Гц). Узкая Q=6 форма концентрировала весь подъём на 99.3Гц
+  # (там было +11.35дБ), а на 94Гц доставалось только +6.5дБ от хвоста -
+  # свободного headroom под отдельный фильтр на 94Гц не было (даже Q=30
+  # с +1дБ уже пробивала потолок). Решение - ПЕРЕРАСПРЕДЕЛИТЬ: заменить
+  # узкий пик одним широким колоколом (freq=98, Q=1.8 вместо 6), который
+  # накрывает весь диапазон 90-103Гц плавно. Результат: 94Гц и 99.3Гц
+  # получают почти поровну (~10.3-10.4дБ каждая) вместо 6.5 против 11.35,
+  # пик стека при этом даже снизился до ~10.46дБ (запас от потолка ~0.9дБ,
+  # больше чем было).
+  # 2026-11-13 (третий раз, тот же день): запросили ещё +5дБ на 98Гц -
+  # полностью не поместилось бы (пик стека улетал бы на ~13.3дБ, выше
+  # проверенного потолка ~11.4дБ). Добавили максимум безопасного - +3дБ
+  # (15->18), пик стека выходит ровно на границу потолка (11.4дБ).
+  EQ_L_98Hz_boost:
+    description: null
+    parameters:
+      freq: 98.0
+      q: 1.8
+      type: Peaking
+      gain: 18.00
+    type: Biquad
+  # Симметричный подъём 41Гц +5дБ (2026-11-13, по запросу). С headroom
+  # всё в порядке (пик стека почти не двигается, 8.46->8.50дБ) - в этой
+  # зоне и так большой запас из-за соседнего среза EQ_L_40Hz_subtop_cut.
+  # Именно поэтому сам срез (-8дБ, 1Гц от 41Гц) частично гасит этот подъём:
+  # итог на 41Гц -12дБ -> -7дБ, а не чистые +5 от нуля - это ожидаемо и
+  # безопасно, просто не нужно путать с полным снятием среза.
+  EQ_L_41Hz_boost:
+    description: null
+    parameters:
+      freq: 41.0
+      q: 6.0
+      type: Peaking
+      gain: 5.00
+    type: Biquad
+  # Новый провал на 51 Гц (2026-11-11, повторный замер после прошлой
+  # правки) - глубина ~4дБ относительно плечей на 40 и 57Гц, Q подобрана
+  # по полуширине провала (~7.7Гц). Безопасно: эта зона почти не пересекается
+  # с соседними 40Гц-срезом и 60Гц-подъёмом, пик стека не растёт.
+  EQ_L_51Hz_boost:
+    description: null
+    parameters:
+      freq: 51.1
+      q: 6.0
+      type: Peaking
+      gain: 4.00
+    type: Biquad
+  # Симметричный провал 140Гц -6дБ (2026-11-13, по запросу). Q=8 (ýже
+  # обычного Q6) выбрана намеренно - на Q=5-6 хвост фильтра подмешивает
+  # +0.3-0.5дБ прямо на 99Гц, где пик стека и так уже на потолке (11.15дБ,
+  # проверенный безопасный предел ~11.4дБ). При Q=8 паразитный вклад на
+  # 99Гц падает до 0.2дБ, итоговый пик стека 11.35дБ - ещё безопасно.
+  EQ_L_140Hz_boost:
+    description: null
+    parameters:
+      freq: 140.0
+      q: 8.0
+      type: Peaking
+      gain: 6.00
+    type: Biquad
+  # Узкополосные срезы 112 и 142Гц слева (2026-11-13, по запросу - уточнение
+  # после опечатки с 81-82Гц). Чистые срезы, headroom не трогают. 142Гц
+  # стоит всего в 2Гц от EQ_L_140Hz_boost (+6дБ выше) - они заметно гасят
+  # друг друга (итог на 140-142Гц ~3дБ вместо +6.7/-5 по отдельности),
+  # но это именно то, что измерено - узкий пик 142Гц сидит прямо рядом
+  # с провалом 140Гц.
+  EQ_L_112Hz_cut:
+    description: null
+    parameters:
+      freq: 112.0
+      q: 6.0
+      type: Peaking
+      gain: -5.00
+    type: Biquad
+  EQ_L_142Hz_cut:
+    description: null
+    parameters:
+      freq: 142.0
+      q: 6.0
+      type: Peaking
+      gain: -5.00
+    type: Biquad
+  EQ_L_179Hz_boost:
+    description: null
+    parameters:
+      freq: 178.3
+      q: 6.0
+      type: Peaking
+      gain: 6.20
+    type: Biquad
+  EQ_L_584Hz_boost:
+    description: null
+    parameters:
+      freq: 582.6
+      q: 5.0
+      type: Peaking
+      gain: 4.00
+    type: Biquad
+  # Полоса выше 4.6кГц +2дБ, симметрично (оба канала) - широкий шельф,
+  # подобран так, чтобы быть ~0дБ ровно на 4.6кГц и выйти на плато +2дБ
+  # к 7-8кГц (не резкий срез, естественная форма).
+  EQ_L_HF2shelf:
+    description: null
+    parameters:
+      freq: 5600
+      q: 1.2
+      type: Highshelf
+      gain: 2.00
+    type: Biquad
+  # Правки раунда 2 (2026-11-01, замер "preset2"):
+  # 1) +13 дБ на ~31 Гц (широкая просадка около дна басового горба) - большой
+  #    подъём, следить за нагревом/искажениями НЧ-канала на громком басу.
+  # 2) Left 3-6 кГц +6 дБ (локальный провал поверх уже стоящего HF-шельфа).
+  # 4) Left 88 Гц узкополосный подъём +13 дБ (отдельный провал, который
+  #    широкий фильтр на 131 Гц не доставал).
+  EQ_L_30Hz:
+    description: null
+    parameters:
+      freq: 30.8
+      q: 2.5
+      type: Peaking
+      gain: 13.00
+    type: Biquad
+  # EQ_L_88Hz_boost удалён (2026-11-02): вместе с уже существующим широким
+  # фильтром EQ_L_131Hz_boost (+14дБ, Q=1.15, который сам по себе даёт
+  # +18-20дБ на 85-95Гц) суммарный прирост доходил до +25дБ на 90Гц -
+  # реальный цифровой клиппинг (видно в логах CamillaDSP), слышимый как
+  # грубые искажения на 84-96 Гц.
+  EQ_L_3to6k_boost:
+    description: null
+    parameters:
+      freq: 4243.0
+      q: 1.41
+      type: Peaking
+      gain: 6.00
+    type: Biquad
+  # Раунд "preset4" (2026-11-02): остаточная коррекция после всех предыдущих
+  # правок - единая целевая планка 74.85дБ для ОБОИХ каналов (300-7200Гц),
+  # устраняет и разницу громкости L/R (R был тише в среднем на ~2дБ), и
+  # неравномерность середины. Невязка после фита: max 1.8дБ, rms 0.73дБ.
+  # Проверено: не создаёт новых опасных стеков (пик стека всё ещё на 31Гц).
+  EQ_L_350Hz_cut:
+    description: null
+    parameters:
+      freq: 350.5
+      q: 4.681
+      type: Peaking
+      gain: -4.36
+    type: Biquad
+  EQ_L_496Hz_cut:
+    description: null
+    parameters:
+      freq: 495.8
+      q: 5.827
+      type: Peaking
+      gain: -4.53
+    type: Biquad
+  EQ_L_603Hz_cut:
+    description: null
+    parameters:
+      freq: 603.1
+      q: 6.0
+      type: Peaking
+      gain: -3.26
+    type: Biquad
+  EQ_L_740Hz_boost:
+    description: null
+    parameters:
+      freq: 739.6
+      q: 5.563
+      type: Peaking
+      gain: 1.99
+    type: Biquad
+  EQ_L_850Hz_cut:
+    description: null
+    parameters:
+      freq: 849.7
+      q: 5.317
+      type: Peaking
+      gain: -3.34
+    type: Biquad
+  EQ_L_1077Hz_boost:
+    description: null
+    parameters:
+      freq: 1076.6
+      q: 6.0
+      type: Peaking
+      gain: 3.07
+    type: Biquad
+  EQ_L_3784Hz_cut:
+    description: null
+    parameters:
+      freq: 3784.1
+      q: 6.0
+      type: Peaking
+      gain: -2.53
+    type: Biquad
+  EQ_L_4365Hz_boost:
+    description: null
+    parameters:
+      freq: 4365.1
+      q: 6.0
+      type: Peaking
+      gain: 4.00
+    type: Biquad
+  # После подключения второго сабвуфера и инверсии фазы ВЧ (2026-11-02)
+  # акустическая картина 3-5кГц изменилась - появился горб. По свежему
+  # замеру: L +3.77дБ@4303Гц (меньше), R +5.11дБ@4006Гц (сильнее,
+  # совпадает с визуальной оценкой "5-6дБ на 4кГц").
+  EQ_L_4kHz_hump_cut:
+    description: null
+    parameters:
+      freq: 4302.6
+      q: 5.0
+      type: Peaking
+      gain: -3.77
+    type: Biquad
+  EQ_L_5245Hz_cut:
+    description: null
+    parameters:
+      freq: 5245.1
+      q: 6.0
+      type: Peaking
+      gain: -2.25
+    type: Biquad
+  EQ_L_6251Hz_cut:
+    description: null
+    parameters:
+      freq: 6251.3
+      q: 2.812
+      type: Peaking
+      gain: -4.01
+    type: Biquad
+  EQ_L_HFshelf:
+    description: null
+    parameters:
+      freq: 7400
+      q: 0.78
+      type: Highshelf
+      gain: 12.00
+    type: Biquad
+  # Полоса 7.5-11кГц слева +1.5дБ (2026-11-13, по запросу). Центр = геом.
+  # середина диапазона (9083Гц), Q подобрана под его ширину (3500Гц) -
+  # тот же метод, что у EQ_L_211Hz_boost. С headroom не пересекается: в
+  # этой зоне и так большой запас (после пэда -12дБ там всего ~-4..+0.6дБ,
+  # далеко от пика стека ~8.5дБ в районе 94Гц).
+  EQ_L_7500to11kHz_boost:
+    description: null
+    parameters:
+      freq: 9083.0
+      q: 2.6
+      type: Peaking
+      gain: 1.50
+    type: Biquad
+  # Горб 8-10 кГц, симметричная коррекция -2дБ на оба канала (2026-11-02):
+  # центр 8944Гц (геом. середина 8-10кГц), Q подобрана под ширину этого
+  # диапазона. Одинаковые параметры у L и R - не по форме замера, а по
+  # прямому запросу "уменьши горб симметрично".
+  EQ_L_9kHz_cut:
+    description: null
+    parameters:
+      freq: 8944.3
+      q: 4.47
+      type: Peaking
+      gain: -2.00
+    type: Biquad
+  # Доп. срез -1дБ на 10кГц, симметрично (2026-11-02), поверх уже стоящего
+  # горба 8-10кГц.
+  EQ_L_10kHz_cut:
+    description: null
+    parameters:
+      freq: 10000.0
+      q: 4.0
+      type: Peaking
+      gain: -1.00
+    type: Biquad
+  # Подъём 3-7кГц +1дБ, симметрично (2026-11-02): центр 4583Гц (геом.
+  # середина), Q под ширину диапазона. Проверено на стек - пик всей цепочки
+  # остаётся на 31Гц, этот подъём его не превышает.
+  EQ_L_3to7k_boost:
+    description: null
+    parameters:
+      freq: 4582.6
+      q: 1.146
+      type: Peaking
+      gain: 1.00
+    type: Biquad
+  EQ_R_416Hz:
+    description: null
+    parameters:
+      freq: 415.6
+      q: 3.462
+      type: Peaking
+      gain: 3.62
+    type: Biquad
+  EQ_R_565Hz:
+    description: null
+    parameters:
+      freq: 564.5
+      q: 3.008
+      type: Peaking
+      gain: -3.02
+    type: Biquad
+  EQ_R_863Hz:
+    description: null
+    parameters:
+      freq: 863.4
+      q: 3.496
+      type: Peaking
+      gain: -3.86
+    type: Biquad
+  EQ_R_1961Hz:
+    description: null
+    parameters:
+      freq: 1960.9
+      q: 3.793
+      type: Peaking
+      gain: 2.02
+    type: Biquad
+  EQ_R_2638Hz:
+    description: null
+    parameters:
+      freq: 2637.6
+      q: 4.834
+      type: Peaking
+      gain: -2.94
+    type: Biquad
+  EQ_R_63Hz:
+    description: null
+    parameters:
+      freq: 63.5
+      q: 2.0
+      type: Peaking
+      gain: -5.00
+    type: Biquad
+  EQ_R_131Hz_boost:
+    description: null
+    parameters:
+      freq: 131.1
+      q: 1.15
+      type: Peaking
+      gain: 10.00
+    type: Biquad
+  # Правки 2026-11-03 (по запросу, все три безопасны по запасу headroom):
+  EQ_R_196Hz_cut:
+    description: null
+    parameters:
+      freq: 196.0
+      q: 5.0
+      type: Peaking
+      gain: -5.00
+    type: Biquad
+  # Правки 2026-11-03 (вторая волна, по запросу):
+  # - 196Гц: доп. срез -6дБ поверх уже стоящего EQ_R_196Hz_cut (итого
+  #   ~-9дБ там, по выбору пользователя - стек, а не замена).
+  # - 283Гц +7дБ: безопасно по headroom (глобальный пик цепочки держит
+  #   30.8Гц ~10.4дБ, этот подъём даёт локально только +2.98дБ) - применено
+  #   на полную величину, несмотря на близость к EQ_R_280Hz_cut (другая
+  #   коррекция, из другого раунда подгонки кривой).
+  EQ_R_196Hz_cut2:
+    description: null
+    parameters:
+      freq: 196.0
+      q: 6.0
+      type: Peaking
+      gain: -6.00
+    type: Biquad
+  # Провал 175Гц справа -8дБ (2026-11-03, по замеру после правок выше).
+  # Безопасно по headroom: глобальный пик цепочки держит 30.8Гц (~10.4дБ),
+  # этот подъём почти не сдвигает его (10.44 -> 10.45дБ). Применено на
+  # всю запрошенную величину.
+  EQ_R_175Hz_boost:
+    description: null
+    parameters:
+      freq: 175.0
+      q: 6.0
+      type: Peaking
+      gain: 8.00
+    type: Biquad
+  EQ_R_283Hz_boost:
+    description: null
+    parameters:
+      freq: 283.0
+      q: 6.0
+      type: Peaking
+      gain: 7.00
+    type: Biquad
+  EQ_R_100Hz_boost:
+    description: null
+    parameters:
+      freq: 100.0
+      q: 5.0
+      type: Peaking
+      gain: 4.00
+    type: Biquad
+  EQ_R_44Hz_boost:
+    description: null
+    parameters:
+      freq: 44.0
+      q: 5.0
+      type: Peaking
+      gain: 5.00
+    type: Biquad
+  # Сабвуферы на верху колонок (2026-11-11/12, см. комментарий у
+  # EQ_L_30Hz_subtop_cut - тот же эпизод). Справа асимметрия мягче: 60/98Гц
+  # провалы мельче, чем слева (меньше подъём), а 179Гц - наоборот, не
+  # провал, а ПИК (+6.5дБ среза вместо подъёма). 1.2кГц - отдельный
+  # провал по прямому запросу, которого у L нет.
+  EQ_R_30Hz_subtop_cut:
+    description: null
+    parameters:
+      freq: 30.5
+      q: 4.5
+      type: Peaking
+      gain: -11.00
+    type: Biquad
+  EQ_R_40Hz_subtop_cut:
+    description: null
+    parameters:
+      freq: 40.0
+      q: 3.0
+      type: Peaking
+      gain: -8.00
+    type: Biquad
+  EQ_R_60Hz_boost2:
+    description: null
+    parameters:
+      freq: 62.1
+      q: 6.0
+      type: Peaking
+      gain: 3.50
+    type: Biquad
+  # 2026-11-13: по свежему замеру провал на 98Гц ~8дБ с обеих сторон.
+  # У правого канала запас headroom был намного больше левого (пик стека
+  # всего 6.57дБ против 11.15дБ слева), поэтому после расширения
+  # Headroom_Pad до -12дБ (см. комментарий у EQ_L_98Hz_boost) сюда
+  # помещается почти вся запрошенная величина: +7.6дБ (4.4->12.0).
+  # Итоговый пик стека R ~11.3дБ - тот же проверенный потолок, что и слева.
+  EQ_R_98Hz_boost:
+    description: null
+    parameters:
+      freq: 99.3
+      q: 6.0
+      type: Peaking
+      gain: 12.00
+    type: Biquad
+  EQ_R_179Hz_cut:
+    description: null
+    parameters:
+      freq: 179.6
+      q: 6.0
+      type: Peaking
+      gain: -6.50
+    type: Biquad
+  # Симметричный подъём 41Гц +5дБ, тот же эпизод что у L (см. комментарий
+  # у EQ_L_41Hz_boost) - headroom не проблема, но срез EQ_R_40Hz_subtop_cut
+  # частично гасит эффект (итог на 41Гц -12.6дБ -> -7.6дБ).
+  EQ_R_41Hz_boost:
+    description: null
+    parameters:
+      freq: 41.0
+      q: 6.0
+      type: Peaking
+      gain: 5.00
+    type: Biquad
+  # Подъём 82Гц +4дБ справа (2026-11-13, по запросу). Headroom с запасом:
+  # пик стека поднимается с 10.21 до 10.83дБ, до потолка (~11.4дБ) ещё
+  # есть место.
+  EQ_R_82Hz_boost:
+    description: null
+    parameters:
+      freq: 82.0
+      q: 6.0
+      type: Peaking
+      gain: 4.00
+    type: Biquad
+  # Повторный замер 2026-11-11: провал на 48Гц (-4.7дБ относительно плечей
+  # 44.6 и 57.4Гц, не задетый существующими фильтрами 40/44/60Гц).
+  EQ_R_48Hz_boost:
+    description: null
+    parameters:
+      freq: 48.9
+      q: 6.0
+      type: Peaking
+      gain: 4.50
+    type: Biquad
+  # Та же сессия: правый канал заметно слабее левого в полосе 190-390Гц
+  # (провалы на 203/271/341Гц, там где у левого в тех же точках ровно
+  # и на 4.9-6.6дБ громче) - 3 отдельные узкополосные коррекции по
+  # фактическим центрам провалов вместо одного широкого шельфа (широкий
+  # фильтр поднял бы и соседние пики 245/298/306Гц без надобности).
+  EQ_R_203Hz_boost:
+    description: null
+    parameters:
+      freq: 203.0
+      q: 6.0
+      type: Peaking
+      gain: 4.90
+    type: Biquad
+  EQ_R_271Hz_boost:
+    description: null
+    parameters:
+      freq: 271.0
+      q: 6.0
+      type: Peaking
+      gain: 3.00
+    type: Biquad
+  EQ_R_341Hz_boost:
+    description: null
+    parameters:
+      freq: 341.4
+      q: 6.0
+      type: Peaking
+      gain: 5.00
+    type: Biquad
+  # Симметричный провал 140Гц -6дБ, тот же эпизод что и у L (см. комментарий
+  # у EQ_L_140Hz_boost) - справа запас headroom намного больше (пик стека
+  # был 6.57дБ), поэтому Q=8 выбрана просто для единообразия с левым
+  # каналом, а не по необходимости.
+  EQ_R_140Hz_boost:
+    description: null
+    parameters:
+      freq: 140.0
+      q: 8.0
+      type: Peaking
+      gain: 6.00
+    type: Biquad
+  # Узкий паразитный пик 451Гц +3дБ справа (2026-11-13, по запросу) - срез,
+  # с headroom не пересекается никак (отрицательный gain).
+  EQ_R_451Hz_cut:
+    description: null
+    parameters:
+      freq: 451.0
+      q: 6.0
+      type: Peaking
+      gain: -3.00
+    type: Biquad
+  EQ_R_1220Hz_boost:
+    description: null
+    parameters:
+      freq: 1220.0
+      q: 4.5
+      type: Peaking
+      gain: 4.00
+    type: Biquad
+  # См. комментарий у EQ_L_HF2shelf - тот же симметричный широкий шельф.
+  EQ_R_HF2shelf:
+    description: null
+    parameters:
+      freq: 5600
+      q: 1.2
+      type: Highshelf
+      gain: 2.00
+    type: Biquad
+  # Правка раунда 2: +13 дБ на ~31 Гц (не канало-специфична, см. EQ_L_30Hz).
+  EQ_R_30Hz:
+    description: null
+    parameters:
+      freq: 30.8
+      q: 2.5
+      type: Peaking
+      gain: 13.00
+    type: Biquad
+  # П.3 раунда 2, реализовано по реальному замеру R (2026-11-01, "preset2 R"):
+  # широкий несимметричный провал 1.5-6 кГц с дном на ~4.3 кГц (-8 дБ
+  # относительно соседних плато ~76.6 дБ) - подогнано 4 фильтрами
+  # (matching-pursuit), невязка max 2.1 дБ / rms 0.96 дБ.
+  EQ_R_2009Hz_boost:
+    description: null
+    parameters:
+      freq: 2008.5
+      q: 4.18
+      type: Peaking
+      gain: 3.03
+    type: Biquad
+  EQ_R_4277Hz_boost:
+    description: null
+    parameters:
+      freq: 4277.4
+      q: 2.673
+      type: Peaking
+      gain: 8.36
+    type: Biquad
+  EQ_R_4340Hz_boost2:
+    description: null
+    parameters:
+      freq: 4340.4
+      q: 6.0
+      type: Peaking
+      gain: 2.84
+    type: Biquad
+  # См. комментарий у EQ_L_4kHz_hump_cut - тот же эпизод (2 сабвуфера +
+  # инверсия фазы ВЧ), но у правого канала горб сильнее.
+  EQ_R_4kHz_hump_cut:
+    description: null
+    parameters:
+      freq: 4006.4
+      q: 4.282
+      type: Peaking
+      gain: -5.11
+    type: Biquad
+  EQ_R_4927Hz_cut:
+    description: null
+    parameters:
+      freq: 4927.2
+      q: 2.036
+      type: Peaking
+      gain: -4.39
+    type: Biquad
+  # Раунд "preset4" (2026-11-02): та же единая целевая планка 74.85дБ,
+  # см. комментарий у EQ_L_350Hz_cut. Невязка: max 1.8дБ, rms 0.63дБ.
+  EQ_R_280Hz_cut:
+    description: null
+    parameters:
+      freq: 280.0
+      q: 6.0
+      type: Peaking
+      gain: -1.89
+    type: Biquad
+  EQ_R_311Hz_cut:
+    description: null
+    parameters:
+      freq: 311.3
+      q: 5.797
+      type: Peaking
+      gain: -3.04
+    type: Biquad
+  EQ_R_740Hz_boost:
+    description: null
+    parameters:
+      freq: 739.6
+      q: 3.897
+      type: Peaking
+      gain: 2.12
+    type: Biquad
+  EQ_R_871Hz_cut:
+    description: null
+    parameters:
+      freq: 870.7
+      q: 4.608
+      type: Peaking
+      gain: -2.36
+    type: Biquad
+  EQ_R_1029Hz_boost:
+    description: null
+    parameters:
+      freq: 1029.3
+      q: 6.0
+      type: Peaking
+      gain: 3.04
+    type: Biquad
+  EQ_R_1163Hz_cut:
+    description: null
+    parameters:
+      freq: 1163.4
+      q: 6.0
+      type: Peaking
+      gain: -2.17
+    type: Biquad
+  EQ_R_1613Hz_boost:
+    description: null
+    parameters:
+      freq: 1612.6
+      q: 6.0
+      type: Peaking
+      gain: 2.00
+    type: Biquad
+  EQ_R_2632Hz_cut:
+    description: null
+    parameters:
+      freq: 2631.6
+      q: 4.953
+      type: Peaking
+      gain: -2.89
+    type: Biquad
+  EQ_R_3227Hz_boost:
+    description: null
+    parameters:
+      freq: 3227.3
+      q: 2.077
+      type: Peaking
+      gain: 4.00
+    type: Biquad
+  EQ_R_7211Hz_cut:
+    description: null
+    parameters:
+      freq: 7211.2
+      q: 6.0
+      type: Peaking
+      gain: -2.13
+    type: Biquad
+  EQ_R_HFshelf:
+    description: null
+    parameters:
+      freq: 7400
+      q: 0.78
+      type: Highshelf
+      gain: 12.00
+    type: Biquad
+  EQ_R_9kHz_cut:
+    description: null
+    parameters:
+      freq: 8944.3
+      q: 4.47
+      type: Peaking
+      gain: -2.00
+    type: Biquad
+  EQ_R_10kHz_cut:
+    description: null
+    parameters:
+      freq: 10000.0
+      q: 4.0
+      type: Peaking
+      gain: -1.00
+    type: Biquad
+  EQ_R_3to7k_boost:
+    description: null
+    parameters:
+      freq: 4582.6
+      q: 1.146
+      type: Peaking
+      gain: 1.00
+    type: Biquad
+mixers:
+  mono_sum:
+    channels:
+      in: 2
+      out: 2
+    mapping:
+      - dest: 0
+        sources:
+          - channel: 0
+            gain: -6.0
+            inverted: false
+          - channel: 1
+            gain: -6.0
+            inverted: false
+      - dest: 1
+        sources:
+          - channel: 0
+            gain: -6.0
+            inverted: false
+          - channel: 1
+            gain: -6.0
+            inverted: false
+  # Scarlett 18i20 routing: 3-4=ВЧ, 5-6=СЧ, 7-8=НЧ, 9-10=Сабвуфер
+  # (нечетные=Left, четные=Right). ВЧ-драйверы на выходах 3-4 (индексы 2-3),
+  # НЧ-драйверы на выходах 7-8 (индексы 6-7); далее фильтры LPF/HPF превращают
+  # эти каналы в НЧ/ВЧ соответственно.
+  to_10ch:
+    channels:
+      in: 2
+      out: 10
+    description: null
+    labels: null
+    mapping:
+    - dest: 0
+      mute: null
+      sources:
+      - channel: 0
+        gain: -120
+        inverted: false
+        mute: null
+        scale: null
+    - dest: 1
+      mute: null
+      sources:
+      - channel: 1
+        gain: -120
+        inverted: false
+        mute: null
+        scale: null
+    - dest: 2    # Output 3, ВЧ-L
+      mute: null
+      sources:
+      - channel: 0
+        gain: 0
+        inverted: false
+        mute: null
+        scale: null
+    - dest: 3    # Output 4, ВЧ-R
+      mute: null
+      sources:
+      - channel: 1
+        gain: 0
+        inverted: false
+        mute: null
+        scale: null
+    - dest: 4
+      mute: null
+      sources:
+      - channel: 0
+        gain: -120
+        inverted: false
+        mute: null
+        scale: null
+    - dest: 5
+      mute: null
+      sources:
+      - channel: 1
+        gain: -120
+        inverted: false
+        mute: null
+        scale: null
+    - dest: 6    # Output 7, НЧ-L
+      mute: null
+      sources:
+      - channel: 0
+        gain: 0
+        inverted: false
+        mute: null
+        scale: null
+    - dest: 7    # Output 8, НЧ-R
+      mute: null
+      sources:
+      - channel: 1
+        gain: 0
+        inverted: false
+        mute: null
+        scale: null
+    - dest: 8    # Output 9, Сабвуфер-L (моно-сумма L+R)
+      mute: null
+      sources:
+      - channel: 0
+        gain: -6.0
+        inverted: false
+        mute: null
+        scale: null
+      - channel: 1
+        gain: -6.0
+        inverted: false
+        mute: null
+        scale: null
+    - dest: 9    # Output 10, Сабвуфер-R (та же моно-сумма L+R)
+      mute: null
+      sources:
+      - channel: 0
+        gain: -6.0
+        inverted: false
+        mute: null
+        scale: null
+      - channel: 1
+        gain: -6.0
+        inverted: false
+        mute: null
+        scale: null
+pipeline:
+- bypassed: true
+  description: null
+  name: mono_sum
+  type: Mixer
+- bypassed: null
+  channels:
+  - 0
+  description: null
+  names:
+  - Main_Delay
+  - Headroom_Pad
+  - EQ_B3_42Hz
+  - EQ_B3_45Hz
+  - EQ_B3_71Hz
+  - EQ_B3_107Hz
+  - EQ_B3_161Hz
+  - EQ_B3_428Hz
+  - EQ_S1_40Hz_cut
+  - EQ_S1_61Hz_cut
+  - EQ_L4_20Hz
+  - EQ_L4_40Hz
+  - EQ_L4_52Hz
+  - EQ_L4_148Hz
+  - EQ_L4_157Hz
+  - EQ_L4_298Hz
+  - EQ_L5_39Hz
+  - EQ_L5_103Hz
+  - EQ_L7_386Hz
+  - EQ_L8_114Hz
+  - EQ_L9_700Hz
+  - EQ_HF_10k_cut
+  - EQ_L_344Hz
+  - EQ_L_420Hz
+  - EQ_L_537Hz
+  - EQ_L_847Hz
+  - EQ_L_1980Hz
+  - EQ_L_2638Hz
+  - EQ_L_2200_3000Hz_cut
+  - EQ_L_584Hz_boost
+  - EQ_L_HF2shelf
+  - EQ_L_3to6k_boost
+  - EQ_L_350Hz_cut
+  - EQ_L_496Hz_cut
+  - EQ_L_603Hz_cut
+  - EQ_L_740Hz_boost
+  - EQ_L_850Hz_cut
+  - EQ_L_1077Hz_boost
+  - EQ_L_3784Hz_cut
+  - EQ_L_4365Hz_boost
+  - EQ_L_4kHz_hump_cut
+  - EQ_L_5245Hz_cut
+  - EQ_L_6251Hz_cut
+  - EQ_L_HFshelf
+  - EQ_L_7500to11kHz_boost
+  - EQ_L_9kHz_cut
+  - EQ_L_10kHz_cut
+  - EQ_L_3to7k_boost
+  type: Filter
+- bypassed: null
+  channels:
+  - 1
+  description: null
+  names:
+  - Main_Delay
+  - Headroom_Pad
+  - EQ_B3_42Hz
+  - EQ_B3_45Hz
+  - EQ_B3_71Hz
+  - EQ_B3_107Hz
+  - EQ_B3_161Hz
+  - EQ_B3_428Hz
+  - EQ_S1_40Hz_cut
+  - EQ_S1_61Hz_cut
+  - EQ_R4_24Hz
+  - EQ_R4_45Hz
+  - EQ_R4_77Hz
+  - EQ_R4_108Hz
+  - EQ_R4_178Hz
+  - EQ_R4_232Hz
+  - EQ_R6_46Hz
+  - EQ_R6_63Hz
+  - EQ_R7_960Hz
+  - EQ_HF_10k_cut
+  - EQ_R5_402Hz
+  - EQ_R5_3031Hz
+  - EQ_R_416Hz
+  - EQ_R_565Hz
+  - EQ_R_863Hz
+  - EQ_R_1961Hz
+  - EQ_R_2638Hz
+  - EQ_R_283Hz_boost
+  - EQ_R_271Hz_boost
+  - EQ_R_341Hz_boost
+  - EQ_R_451Hz_cut
+  - EQ_R_1220Hz_boost
+  - EQ_R_HF2shelf
+  - EQ_R_2009Hz_boost
+  - EQ_R_4277Hz_boost
+  - EQ_R_4340Hz_boost2
+  - EQ_R_4kHz_hump_cut
+  - EQ_R_4927Hz_cut
+  - EQ_R_280Hz_cut
+  - EQ_R_311Hz_cut
+  - EQ_R_740Hz_boost
+  - EQ_R_871Hz_cut
+  - EQ_R_1029Hz_boost
+  - EQ_R_1163Hz_cut
+  - EQ_R_1613Hz_boost
+  - EQ_R_2632Hz_cut
+  - EQ_R_3227Hz_boost
+  - EQ_R_7211Hz_cut
+  - EQ_R_HFshelf
+  - EQ_R_9kHz_cut
+  - EQ_R_10kHz_cut
+  - EQ_R_3to7k_boost
+  type: Filter
+- bypassed: null
+  description: null
+  name: to_10ch
+  type: Mixer
+- bypassed: null
+  channels:
+  - 6
+  description: null
+  names:
+  - LPF_3000_stage1
+  - LPF_3000_stage2
+  type: Filter
+- bypassed: null
+  channels:
+  - 7
+  description: null
+  names:
+  - LPF_3000_stage1
+  - LPF_3000_stage2
+  type: Filter
+- bypassed: null
+  channels:
+  - 2
+  description: null
+  names:
+  - HPF_3000_stage1
+  - HPF_3000_stage2
+  - HF_Invert
+  type: Filter
+- bypassed: null
+  channels:
+  - 3
+  description: null
+  names:
+  - HPF_3000_stage1
+  - HPF_3000_stage2
+  - HF_Invert
+  type: Filter
+- bypassed: null
+  channels:
+  - 8
+  description: null
+  names:
+  - Sub_LPF_stage1
+  - Sub_LPF_stage2
+  - Sub_Phase_L
+  - Sub_Delay_L
+  type: Filter
+- bypassed: null
+  channels:
+  - 9
+  description: null
+  names:
+  - Sub_LPF_stage1
+  - Sub_LPF_stage2
+  - Sub_Phase_R
+  - Sub_Delay_R
+  type: Filter
+processors: null
+title: null

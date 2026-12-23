@@ -1,0 +1,370 @@
+# Altec 601B биамп, кроссовер 3000Гц - FLAT версия без EQ-коррекции АЧХ
+# (2026-11-15). Сгенерирована из altec601b-biamp-3000hz.yml удалением всех
+# EQ_L_*/EQ_R_* фильтров (накопленных за сессии тонкой настройки) - оставлен
+# только сам кроссовер (LR4 3000Гц ВЧ/НЧ), ФНЧ саба (LR4 80Гц), выравнивание
+# по времени (Main_Delay, Sub_Phase_L/R, Sub_Delay_L/R - оставлены как
+# реально настроено, не обнулены) и Headroom_Pad (-12дБ, оставлен как есть -
+# без EQ-бустов риска клиппинга нет, но форму АЧХ пад не меняет).
+# Назначение: эталон для проверки приложения RoomSim (симуляция SBIR +
+# комнатных мод) - сравнение предсказания с реальным замером "сырой" системы,
+# без влияния уже накопленной ручной коррекции. См. обсуждение 2026-11-15:
+# кроссовер на 80 Гц (ФВЧ на фронтах) сюда сознательно НЕ добавлен - это
+# отдельная задача по смене топологии, а не часть этого замера.
+description: null
+devices:
+  adjust_period: 10
+  capture:
+    channels: 2
+    device: hw:Loopback,1,0
+    format: S32_LE
+    labels: null
+    link_mute_control: null
+    link_volume_control: null
+    stop_on_inactive: null
+    type: Alsa
+  capture_samplerate: null
+  chunksize: 1024
+  enable_rate_adjust: true
+  multithreaded: null
+  playback:
+    channels: 10
+    device: hw:USB,0
+    format: S32_LE
+    type: Alsa
+  queuelimit: null
+  rate_measure_interval: null
+  samplerate: 48000
+  silence_threshold: null
+  silence_timeout: null
+  stop_on_rate_change: null
+  target_level: 2048
+  volume_limit: null
+  volume_ramp_time: null
+  worker_threads: null
+filters:
+  # Задержка ОБЕИХ основных колонок (ВЧ+НЧ вместе, одно значение на канал,
+  # 2026-11-08) - добавлена после того, как сабы переставили на разное
+  # расстояние от слушателя (Л 2.7м, П 2.1м) и бас по АЧХ заметно
+  # просел. Sub_Delay_L/R может только ДОБАВЛЯТЬ задержку сабам (не может
+  # "опередить" время) - если по факту нужно наоборот притормозить
+  # колонки относительно сабов, то это единственный способ. Применяется
+  # ДО разделения на ВЧ/НЧ (до to_10ch), поэтому твитер и вуфer остаются
+  # взаимно выровненными на своём кроссовере 3000Гц - сдвигается только
+  # пара целиком относительно сабов. 0мс по умолчанию (без изменений
+  # текущего звучания) - настраивается live через веб-интерфейс.
+  Main_Delay:
+    description: null
+    parameters:
+      delay: 0.2
+      subsample: true
+      unit: ms
+    type: Delay
+  # Запас по уровню (headroom) перед всей EQ-цепочкой.
+  # 2026-11-02: -3дБ, из-за пиков +14-16дБ на 31Гц и 131Гц (клиппинг
+  # подтверждён в логах CamillaDSP).
+  # 2026-11-05/06: -3дБ оказалось недостаточно на реально горячем басовом
+  # материале - зафиксированы пики клиппинга до +9.92дБ (313%) на канале 6
+  # (НЧ-L), суммарно ~4500 случаев за одну прослушку. Расширено до -9дБ
+  # (вместе со срезом EQ_L_131Hz_boost 14->8дБ, см. комментарий там) -
+  # новый теоретический пик стека ~+4.2дБ на 31Гц вместо +11.4дБ на 131Гц.
+  # Не даёт 100% гарантии на экстремально горячем материале, но снижает
+  # серьёзность многократно. Не меняет ФОРМУ коррекции, только общий
+  # уровень - компенсировать громкость на усилителе (+9дБ суммарно
+  # относительно до-пэдовой версии, +6дБ сверх уже сделанных +3дБ).
+  # 2026-11-13: расширено до -12дБ (ещё -3дБ) по прямому запросу - у 98Гц
+  # ("sub on top") остаточный провал ~8дБ на обоих каналах, а старый пад
+  # -9дБ уже не оставлял запаса слева (пик стека 11.15дБ, потолок ~11.4дБ).
+  # Доп. -3дБ пада освободили ровно столько, чтобы безопасно добавить ещё
+  # +3дБ на 98Гц слева (13->16) и +7.6дБ справа (4.4->12) - пик стека обоих
+  # каналов вышел на ~11.3-11.35дБ, тот же проверенный потолок. Требует
+  # ещё +3дБ громкости на усилителе сверх уже сделанных +9дБ (итого +12дБ
+  # относительно самой первой до-пэдовой версии).
+  Headroom_Pad:
+    description: null
+    parameters:
+      gain: -12.0
+      inverted: false
+      mute: false
+      scale: dB
+    type: Gain
+  HPF_3000_stage1:
+    description: null
+    parameters:
+      freq: 3000
+      q: 0.707
+      type: Highpass
+    type: Biquad
+  HPF_3000_stage2:
+    description: null
+    parameters:
+      freq: 3000
+      q: 0.707
+      type: Highpass
+    type: Biquad
+  LPF_3000_stage1:
+    description: null
+    parameters:
+      freq: 3000
+      q: 0.707
+      type: Lowpass
+    type: Biquad
+  LPF_3000_stage2:
+    description: null
+    parameters:
+      freq: 3000
+      q: 0.707
+      type: Lowpass
+    type: Biquad
+  # ФНЧ для сабвуферов (выходы 9-10), 24 dB/okt (Linkwitz-Riley 4th order).
+  # Частоту среза можно менять live через CamillaDSP GUI (camillagui).
+  Sub_LPF_stage1:
+    description: null
+    parameters:
+      freq: 80
+      q: 0.707
+      type: Lowpass
+    type: Biquad
+  Sub_LPF_stage2:
+    description: null
+    parameters:
+      freq: 80
+      q: 0.707
+      type: Lowpass
+    type: Biquad
+  # Фаза и задержка каждого сабвуфера НЕЗАВИСИМО (2026-11-08) - сабы стоят
+  # на разном расстоянии от слушателя (левый 2.7м, правый 2.1м, физически
+  # не выровнять), поэтому общего фильтра на оба канала недостаточно -
+  # разница ~0.6м даёт ~1.75мс рассинхронизации между сабами. Управляется
+  # live через веб-интерфейс aether-player (два отдельных слайдера - Л и П).
+  Sub_Phase_L:
+    description: null
+    parameters:
+      gain: 0
+      inverted: true
+      mute: false
+      scale: dB
+    type: Gain
+  Sub_Delay_L:
+    description: null
+    parameters:
+      delay: 2.2
+      subsample: true
+      unit: ms
+    type: Delay
+  Sub_Phase_R:
+    description: null
+    parameters:
+      gain: 0
+      inverted: true
+      mute: false
+      scale: dB
+    type: Gain
+  Sub_Delay_R:
+    description: null
+    parameters:
+      delay: 3.8
+      subsample: true
+      unit: ms
+    type: Delay
+mixers:
+  mono_sum:
+    channels:
+      in: 2
+      out: 2
+    mapping:
+      - dest: 0
+        sources:
+          - channel: 0
+            gain: -6.0
+            inverted: false
+          - channel: 1
+            gain: -6.0
+            inverted: false
+      - dest: 1
+        sources:
+          - channel: 0
+            gain: -6.0
+            inverted: false
+          - channel: 1
+            gain: -6.0
+            inverted: false
+  # Scarlett 18i20 routing: 3-4=ВЧ, 5-6=СЧ, 7-8=НЧ, 9-10=Сабвуфер
+  # (нечетные=Left, четные=Right). ВЧ-драйверы на выходах 3-4 (индексы 2-3),
+  # НЧ-драйверы на выходах 7-8 (индексы 6-7); далее фильтры LPF/HPF превращают
+  # эти каналы в НЧ/ВЧ соответственно.
+  to_10ch:
+    channels:
+      in: 2
+      out: 10
+    description: null
+    labels: null
+    mapping:
+    - dest: 0
+      mute: null
+      sources:
+      - channel: 0
+        gain: -120
+        inverted: false
+        mute: null
+        scale: null
+    - dest: 1
+      mute: null
+      sources:
+      - channel: 1
+        gain: -120
+        inverted: false
+        mute: null
+        scale: null
+    - dest: 2    # Output 3, ВЧ-L
+      mute: null
+      sources:
+      - channel: 0
+        gain: 0
+        inverted: false
+        mute: null
+        scale: null
+    - dest: 3    # Output 4, ВЧ-R
+      mute: null
+      sources:
+      - channel: 1
+        gain: 0
+        inverted: false
+        mute: null
+        scale: null
+    - dest: 4
+      mute: null
+      sources:
+      - channel: 0
+        gain: -120
+        inverted: false
+        mute: null
+        scale: null
+    - dest: 5
+      mute: null
+      sources:
+      - channel: 1
+        gain: -120
+        inverted: false
+        mute: null
+        scale: null
+    - dest: 6    # Output 7, НЧ-L
+      mute: null
+      sources:
+      - channel: 0
+        gain: 0
+        inverted: false
+        mute: null
+        scale: null
+    - dest: 7    # Output 8, НЧ-R
+      mute: null
+      sources:
+      - channel: 1
+        gain: 0
+        inverted: false
+        mute: null
+        scale: null
+    - dest: 8    # Output 9, Сабвуфер-L (моно-сумма L+R)
+      mute: null
+      sources:
+      - channel: 0
+        gain: -6.0
+        inverted: false
+        mute: null
+        scale: null
+      - channel: 1
+        gain: -6.0
+        inverted: false
+        mute: null
+        scale: null
+    - dest: 9    # Output 10, Сабвуфер-R (та же моно-сумма L+R)
+      mute: null
+      sources:
+      - channel: 0
+        gain: -6.0
+        inverted: false
+        mute: null
+        scale: null
+      - channel: 1
+        gain: -6.0
+        inverted: false
+        mute: null
+        scale: null
+pipeline:
+- bypassed: true
+  description: null
+  name: mono_sum
+  type: Mixer
+- bypassed: null
+  channels:
+  - 0
+  description: null
+  names:
+  - Main_Delay
+  - Headroom_Pad
+  type: Filter
+- bypassed: null
+  channels:
+  - 1
+  description: null
+  names:
+  - Main_Delay
+  - Headroom_Pad
+  type: Filter
+- bypassed: null
+  description: null
+  name: to_10ch
+  type: Mixer
+- bypassed: null
+  channels:
+  - 6
+  description: null
+  names:
+  - LPF_3000_stage1
+  - LPF_3000_stage2
+  type: Filter
+- bypassed: null
+  channels:
+  - 7
+  description: null
+  names:
+  - LPF_3000_stage1
+  - LPF_3000_stage2
+  type: Filter
+- bypassed: null
+  channels:
+  - 2
+  description: null
+  names:
+  - HPF_3000_stage1
+  - HPF_3000_stage2
+  type: Filter
+- bypassed: null
+  channels:
+  - 3
+  description: null
+  names:
+  - HPF_3000_stage1
+  - HPF_3000_stage2
+  type: Filter
+- bypassed: null
+  channels:
+  - 8
+  description: null
+  names:
+  - Sub_LPF_stage1
+  - Sub_LPF_stage2
+  - Sub_Phase_L
+  - Sub_Delay_L
+  type: Filter
+- bypassed: null
+  channels:
+  - 9
+  description: null
+  names:
+  - Sub_LPF_stage1
+  - Sub_LPF_stage2
+  - Sub_Phase_R
+  - Sub_Delay_R
+  type: Filter
+processors: null
+title: null

@@ -1,0 +1,189 @@
+#!/bin/bash
+# audio-input - переключение источника звука, поступающего в CamillaDSP
+#
+# Архитектура: CamillaDSP всегда слушает одну и ту же точку (loopback,
+# hw:Loopback,1,0 / .asoundrc алиас "camilladsp"). Источник "HDD" пишет туда
+# через mpv/aether-player как обычно. Для внешних источников (телефон,
+# винил) этот скрипт поднимает фоновый ffmpeg, который непрерывно
+# копирует выбранный физический вход карты Scarlett в ту же точку (с
+# программным усилением громкости - у входов 3-4 Scarlett нет аппаратной
+# крутилки gain). CamillaDSP и вся настроенная в нём эквализация/кроссовер
+# при этом не трогаются вообще - просто меняется то, что приходит на вход.
+#
+# Усиление по умолчанию можно переопределить переменными окружения:
+#   GAIN_IN12=5 audio-input in12
+#   GAIN_IN34=18 audio-input in34
+#
+# Источники взаимоисключающие (не одновременный микс): loopback-петля может
+# быть открыта только одним писателем за раз, поэтому при переключении на
+# внешний вход скрипт сам останавливает mpv (aether-player поднимет новый
+# процесс mpv лениво, при следующем воспроизведении), а при возврате на hdd
+# просто гасит мост.
+#
+# Физические входы Scarlett 4i4:
+#   Analogue 1-2 (Line In 1-2) -> телефон (mini-jack -> 2xRCA/TRS)
+#   Analogue 3-4 (Line In 3-4) -> винил через фонокорректор (пока не подключено)
+#
+# Bluetooth (2026-12-23): Pi работает как A2DP-приёмник (bluez + bluealsa,
+# профиль a2dp-sink включён в bluealsa.service по умолчанию). Адаптер постоянно
+# discoverable/pairable (см. bt-discoverable.service), сопряжение подтверждается
+# автоматически агентом bt-agent.service (NoInputNoOutput, т.к. у Pi нет
+# экрана/клавиатуры для ввода PIN). Вместо ffmpeg здесь используется
+# bluealsa-aplay без указания MAC-адреса - он принимает поток от ЛЮБОГО
+# подключившегося по Bluetooth устройства и сам реагирует на подключение/
+# отключение телефона на лету, не требуя перезапуска. Пишет в тот же алиас
+# "camilladsp" (теперь определён и в /etc/asound.conf системно, т.к.
+# bluealsa-aplay запускается от root и не видит ~/.asoundrc пользователя eu).
+
+PIDFILE="/tmp/audio-input-bridge.pid"
+LOGFILE="/tmp/audio-input-bridge.log"
+
+stop_bridge() {
+    if [ -f "$PIDFILE" ]; then
+        PID=$(cat "$PIDFILE")
+        if kill -0 "$PID" 2>/dev/null; then
+            kill "$PID" 2>/dev/null
+            sleep 0.5
+            kill -0 "$PID" 2>/dev/null && kill -9 "$PID" 2>/dev/null
+        fi
+        rm -f "$PIDFILE"
+    fi
+}
+
+stop_mpv() {
+    local pid
+    pid=$(pgrep -f '^mpv --idle' | head -1)
+    if [ -n "$pid" ]; then
+        kill "$pid" 2>/dev/null
+        sleep 1
+    fi
+}
+
+start_bridge() {
+    local capture_dev="$1"
+    local label="$2"
+    local gain_db="${3:-0}"
+    stop_bridge
+    stop_mpv
+    echo "🔄 Источник: $label (усиление ${gain_db} дБ)"
+    # ffmpeg вместо alsaloop: нужен программный gain (у входов 3-4 Scarlett
+    # нет аппаратной крутилки, в отличие от 1-2) - voлume-фильтр добавляет
+    # его перед тем, как сигнал попадёт в тот же loopback, что слушает CamillaDSP
+    nohup ffmpeg -loglevel error -f alsa -ar 48000 -channels 2 -i "$capture_dev" \
+        -af "volume=${gain_db}dB" -f alsa -ar 48000 -ac 2 camilladsp \
+        >"$LOGFILE" 2>&1 &
+    local pid=$!
+    disown
+    sleep 1
+    if kill -0 "$pid" 2>/dev/null; then
+        echo "$pid" > "$PIDFILE"
+        echo "✅ Мост запущен (PID $pid). Лог: $LOGFILE"
+    else
+        echo "❌ Не удалось запустить мост, смотрите $LOGFILE"
+        tail -n 20 "$LOGFILE"
+        exit 1
+    fi
+}
+
+start_bluetooth_bridge() {
+    stop_bridge
+    stop_mpv
+    echo "🔄 Источник: Bluetooth (ожидание подключения телефона/плеера)"
+    # Без MAC-адреса bluealsa-aplay принимает поток от ЛЮБОГО подключившегося
+    # устройства и сам переживает переподключения - перезапускать мост не нужно.
+    nohup bluealsa-aplay --pcm=camilladsp \
+        >"$LOGFILE" 2>&1 &
+    local pid=$!
+    disown
+    sleep 1
+    if kill -0 "$pid" 2>/dev/null; then
+        echo "$pid" > "$PIDFILE"
+        echo "✅ Bluetooth-мост запущен (PID $pid). Подключите устройство по Bluetooth к 'aether-player'. Лог: $LOGFILE"
+    else
+        echo "❌ Не удалось запустить Bluetooth-мост, смотрите $LOGFILE"
+        tail -n 20 "$LOGFILE"
+        exit 1
+    fi
+}
+
+current_source() {
+    if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
+        local args
+        args=$(ps -p "$(cat "$PIDFILE")" -o args= 2>/dev/null)
+        if echo "$args" | grep -q "bluealsa-aplay"; then
+            echo "bluetooth"
+        elif echo "$args" | grep -q "scarlett_in34"; then
+            echo "in34"
+        else
+            echo "in12"
+        fi
+    else
+        echo "hdd"
+    fi
+}
+
+status() {
+    local src
+    src=$(current_source)
+    if [ "$JSON" = "1" ]; then
+        printf '{"source":"%s"}\n' "$src"
+        return
+    fi
+    case "$src" in
+        hdd)       echo "🎧 Активный источник: HDD (компьютер, через aether-player)" ;;
+        in12)      echo "🎧 Активный источник: Вход 1-2 (телефон)" ;;
+        in34)      echo "🎧 Активный источник: Вход 3-4 (винил)" ;;
+        bluetooth) echo "🎧 Активный источник: Bluetooth" ;;
+    esac
+    if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
+        echo "   PID моста: $(cat "$PIDFILE")"
+    fi
+}
+
+JSON=0
+if [ "$1" = "--json" ]; then
+    JSON=1
+    shift
+fi
+
+case "${1:-status}" in
+    hdd|computer|pc)
+        stop_bridge
+        echo "✅ Источник: HDD (компьютер). Внешний мост остановлен."
+        ;;
+    in12|phone)
+        start_bridge "plughw:USB,0" "Вход 1-2 (телефон)" "${GAIN_IN12:-0}"
+        ;;
+    in34|vinyl|turntable)
+        # Входы 3-4 Scarlett - фиксированная чувствительность под +4dBu (pro line),
+        # без аппаратного gain. Бытовые источники (-10dBV) отсюда звучат тише
+        # примерно на ~12 дБ - компенсируем программно.
+        start_bridge "scarlett_in34" "Вход 3-4 (винил)" "${GAIN_IN34:-12}"
+        ;;
+    bluetooth|bt)
+        start_bluetooth_bridge
+        ;;
+    status|info)
+        status
+        ;;
+    stop)
+        stop_bridge
+        echo "✅ Внешний вход остановлен. Активен HDD."
+        ;;
+    help|--help|-h)
+        echo "Использование: $(basename "$0") [--json] [COMMAND]"
+        echo ""
+        echo "Команды:"
+        echo "  hdd       - Источник: компьютер (aether-player)"
+        echo "  in12      - Источник: вход 1-2 карты (телефон)"
+        echo "  in34      - Источник: вход 3-4 карты (винил)"
+        echo "  bluetooth - Источник: Bluetooth (A2DP, любое сопряжённое устройство)"
+        echo "  status    - Показать текущий источник (--json для машинного вывода)"
+        echo "  stop     - Остановить внешний мост, вернуться к HDD"
+        ;;
+    *)
+        echo "❌ Неизвестная команда: $1"
+        echo "Используйте '$(basename "$0") help' для справки"
+        exit 1
+        ;;
+esac

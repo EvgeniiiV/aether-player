@@ -1,0 +1,228 @@
+description: null
+devices:
+  adjust_period: 10
+  capture:
+    channels: 2
+    device: hw:Loopback,1,0
+    format: S32_LE
+    labels: null
+    link_mute_control: null
+    link_volume_control: null
+    stop_on_inactive: null
+    type: Alsa
+  capture_samplerate: null
+  chunksize: 1024
+  enable_rate_adjust: true
+  multithreaded: null
+  playback:
+    channels: 10
+    device: hw:USB,0
+    format: S32_LE
+    type: Alsa
+  queuelimit: null
+  rate_measure_interval: null
+  samplerate: 48000
+  silence_threshold: null
+  silence_timeout: null
+  stop_on_rate_change: null
+  target_level: 2048
+  volume_limit: null
+  volume_ramp_time: null
+  worker_threads: null
+filters:
+  # ФНЧ для сабвуферов (выходы 9-10), 24 dB/okt (Linkwitz-Riley 4th order).
+  # Частоту среза можно менять live через CamillaDSP GUI (camillagui).
+  Sub_LPF_stage1:
+    type: Biquad
+    parameters:
+      type: Lowpass
+      freq: 80
+      q: 0.707
+  Sub_LPF_stage2:
+    type: Biquad
+    parameters:
+      type: Lowpass
+      freq: 80
+      q: 0.707
+  # Фаза и задержка каждого сабвуфера НЕЗАВИСИМО (2026-11-08) - сабы стоят
+  # на разном расстоянии от слушателя (физически не выровнять), поэтому
+  # общего фильтра на оба канала недостаточно. Управляется live через
+  # веб-интерфейс aether-player (два отдельных слайдера - Л и П саб).
+  Sub_Phase_L:
+    type: Gain
+    parameters:
+      gain: 0
+      inverted: true
+      mute: false
+      scale: dB
+  Sub_Delay_L:
+    type: Delay
+    parameters:
+      delay: 2.2
+      unit: ms
+      subsample: true
+  Sub_Phase_R:
+    type: Gain
+    parameters:
+      gain: 0
+      inverted: true
+      mute: false
+      scale: dB
+  Sub_Delay_R:
+    type: Delay
+    parameters:
+      delay: 3.8
+      unit: ms
+      subsample: true
+mixers:
+  mono_sum:
+    channels:
+      in: 2
+      out: 2
+    mapping:
+      - dest: 0
+        sources:
+          - channel: 0
+            gain: -6.0
+            inverted: false
+          - channel: 1
+            gain: -6.0
+            inverted: false
+      - dest: 1
+        sources:
+          - channel: 0
+            gain: -6.0
+            inverted: false
+          - channel: 1
+            gain: -6.0
+            inverted: false
+  # Scarlett 18i20 routing: 3-4=ВЧ, 5-6=СЧ/fullrange, 7-8=НЧ, 9-10=Сабвуфер
+  # (нечетные=Left, четные=Right). Fullrange идёт на СЧ-выходы (5-6 = индексы 4-5).
+  stereo_to_10ch:
+    channels:
+      in: 2
+      out: 10
+    description: null
+    labels: null
+    mapping:
+    - dest: 0
+      mute: null
+      sources:
+      - channel: 0
+        gain: -120
+        inverted: false
+        mute: null
+        scale: null
+    - dest: 1
+      mute: null
+      sources:
+      - channel: 1
+        gain: -120
+        inverted: false
+        mute: null
+        scale: null
+    - dest: 2
+      mute: null
+      sources:
+      - channel: 0
+        gain: -120
+        inverted: false
+        mute: null
+        scale: null
+    - dest: 3
+      mute: null
+      sources:
+      - channel: 1
+        gain: -120
+        inverted: false
+        mute: null
+        scale: null
+    - dest: 4    # Output 5 (СЧ, Left)
+      mute: null
+      sources:
+      - channel: 0
+        gain: 0
+        inverted: false
+        mute: null
+        scale: null
+    - dest: 5    # Output 6 (СЧ, Right)
+      mute: null
+      sources:
+      - channel: 1
+        gain: 0
+        inverted: false
+        mute: null
+        scale: null
+    - dest: 6
+      mute: null
+      sources:
+      - channel: 0
+        gain: -120
+        inverted: false
+        mute: null
+        scale: null
+    - dest: 7
+      mute: null
+      sources:
+      - channel: 1
+        gain: -120
+        inverted: false
+        mute: null
+        scale: null
+    - dest: 8    # Output 9, Сабвуфер-L (моно-сумма L+R)
+      mute: null
+      sources:
+      - channel: 0
+        gain: -6.0
+        inverted: false
+        mute: null
+        scale: null
+      - channel: 1
+        gain: -6.0
+        inverted: false
+        mute: null
+        scale: null
+    - dest: 9    # Output 10, Сабвуфер-R (та же моно-сумма L+R)
+      mute: null
+      sources:
+      - channel: 0
+        gain: -6.0
+        inverted: false
+        mute: null
+        scale: null
+      - channel: 1
+        gain: -6.0
+        inverted: false
+        mute: null
+        scale: null
+pipeline:
+- bypassed: true
+  description: null
+  name: mono_sum
+  type: Mixer
+- bypassed: null
+  description: null
+  name: stereo_to_10ch
+  type: Mixer
+- bypassed: null
+  channels:
+  - 8
+  description: null
+  names:
+  - Sub_LPF_stage1
+  - Sub_LPF_stage2
+  - Sub_Phase_L
+  - Sub_Delay_L
+  type: Filter
+- bypassed: null
+  channels:
+  - 9
+  description: null
+  names:
+  - Sub_LPF_stage1
+  - Sub_LPF_stage2
+  - Sub_Phase_R
+  - Sub_Delay_R
+  type: Filter
+processors: null
+title: null

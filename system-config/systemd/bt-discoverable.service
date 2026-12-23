@@ -1,0 +1,22 @@
+[Unit]
+Description=Гарантирует, что Bluetooth-адаптер Pi по умолчанию НЕ discoverable/pairable при загрузке
+# Раньше (2026-12-23, первая версия) этот сервис включал discoverable/pairable
+# навсегда. По запросу пользователя модель безопасности сменилась: сопряжение
+# новых устройств разрешается только временным окном из веб-интерфейса
+# aether-player (см. /api/bluetooth/pairing/enable в app.py) - сам интерфейс
+# доступен только из сети Anna (порт 8080 ограничен файрволом до LAN/localhost,
+# см. /etc/iptables/rules.v4 и rules.v6). Уже сопряжённые устройства (телефон)
+# продолжают переподключаться без необходимости discoverable/pairable - это
+# требуется только для НОВОГО сопряжения.
+After=bluetooth.service
+Requires=bluetooth.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/bluetoothctl power on
+ExecStart=/usr/bin/bluetoothctl discoverable off
+ExecStart=/usr/bin/bluetoothctl pairable off
+RemainAfterExit=yes
+
+[Install]
+WantedBy=bluetooth.target

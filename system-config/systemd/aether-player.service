@@ -1,0 +1,25 @@
+[Unit]
+Description=Aether Player Music Server
+After=network.target multi-user.target aether-power.service
+Requires=network.target
+
+[Service]
+Type=simple
+User=eu
+Group=eu
+WorkingDirectory=/home/eu/aether-player
+Environment=PATH=/usr/bin:/usr/local/bin:/home/eu/.local/bin
+ExecStartPre=/bin/bash -c 'sleep 10'
+ExecStartPre=-/usr/bin/fuser -k 8080/tcp
+ExecStartPre=/home/eu/aether-player/cleanup-vscode-junk.sh
+ExecStartPre=/home/eu/aether-player/mount-hdd.sh
+ExecStart=/home/eu/aether-player/.venv/bin/gunicorn --worker-class gevent -w 1 --bind 0.0.0.0:8080 --log-level info app:app
+ExecStop=/home/eu/aether-player/stop-player.sh
+TimeoutStopSec=30
+Restart=always
+RestartSec=10
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

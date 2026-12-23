@@ -1,0 +1,53 @@
+# ALSA configuration for CamillaDSP
+# Audio chain: Application -> Loopback -> CamillaDSP -> Scarlett 4i4
+
+# Default device - направляем на Loopback для обработки в CamillaDSP
+pcm.!default {
+    type plug
+    slave.pcm "camilladsp"
+}
+
+ctl.!default {
+    type hw
+    card Loopback
+}
+
+# CamillaDSP input device (Loopback playback = CamillaDSP capture)
+pcm.camilladsp {
+    type plug
+    slave {
+        pcm "hw:Loopback,0,0"
+        format S32_LE
+        rate 48000
+        channels 2
+    }
+}
+
+# Физический вход Scarlett 3-4 (Analogue 3-4), для audio-input in34/vinyl:
+# капсюлируем нужную пару каналов из 6-канального захвата карты
+pcm.scarlett_in34_route {
+    type route
+    slave {
+        pcm "hw:USB,0"
+        channels 6
+    }
+    ttable.0.2 1
+    ttable.1.3 1
+}
+
+# plug-обёртка для автоконвертации формата/частоты под любого клиента (ffmpeg и т.п.)
+pcm.scarlett_in34 {
+    type plug
+    slave.pcm "scarlett_in34_route"
+}
+
+# Direct access to Scarlett (if needed for testing)
+pcm.scarlett {
+    type hw
+    card USB
+}
+
+ctl.scarlett {
+    type hw
+    card USB
+}

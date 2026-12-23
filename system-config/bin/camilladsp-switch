@@ -1,0 +1,158 @@
+#!/bin/bash
+# CamillaDSP Configuration Switcher
+# Переключение между конфигурациями: fullrange (стерео) и biamp (Altec 601B)
+
+CONFIG_DIR="/etc/camilladsp/configs"
+ACTIVE_CONFIG="/etc/camilladsp/active-config.yml"
+
+FULLRANGE_CONFIG="$CONFIG_DIR/fullrange-stereo.yml"
+CORAL_EQ_CONFIG="$CONFIG_DIR/coral12-tx50-eq.yml"
+BIAMP_FLAT_CONFIG="$CONFIG_DIR/altec601b-biamp-3000hz-flat.yml"
+BIAMP_V7_CONFIG="$CONFIG_DIR/altec601b-biamp-3000hz-v7.yml"
+BIAMP_CONFIG="$CONFIG_DIR/altec601b-biamp-3000hz.yml"
+
+show_status() {
+    echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+    echo "🎵 CamillaDSP Configuration Status"
+    echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+
+    if [ -L "$ACTIVE_CONFIG" ]; then
+        CURRENT_TARGET=$(readlink -f "$ACTIVE_CONFIG")
+        CURRENT_NAME=$(basename "$CURRENT_TARGET" .yml)
+        echo "✅ Активная конфигурация: $CURRENT_NAME"
+        echo "   Файл: $CURRENT_TARGET"
+    else
+        echo "⚠️  Активная конфигурация не установлена"
+    fi
+
+    echo ""
+    echo "Сервис CamillaDSP:"
+    systemctl is-active --quiet camilladsp && echo "   ✅ Запущен" || echo "   ❌ Остановлен"
+    echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+}
+
+switch_config() {
+    local CONFIG_NAME=$1
+    local CONFIG_FILE=""
+
+    case $CONFIG_NAME in
+        fullrange|stereo|full)
+            CONFIG_FILE="$FULLRANGE_CONFIG"
+            echo "🔄 Переключение на: Full-Range Stereo (широкополосные динамики)"
+            ;;
+        coral|coraleq|tx50)
+            CONFIG_FILE="$CORAL_EQ_CONFIG"
+            echo "🔄 Переключение на: Coral 12 TX-50 + MK sub (EQ-коррекция АЧХ)"
+            ;;
+        biampflat|flat|noeq)
+            CONFIG_FILE="$BIAMP_FLAT_CONFIG"
+            echo "🔄 Переключение на: Altec 601B Bi-Amping FLAT (кроссовер 3000 Hz, без EQ - для проверки RoomSim)"
+            ;;
+        biampv7|v7)
+            CONFIG_FILE="$BIAMP_V7_CONFIG"
+            echo "🔄 Переключение на: Altec 601B Bi-Amping v7 (открытая сшивка саб+фронт, EQ по RoomSim)"
+            ;;
+        biamp|biampv10|v10|biampv9|v9|biampv8|v8)
+            CONFIG_FILE="$BIAMP_CONFIG"
+            echo "🔄 Переключение на: Altec 601B Bi-Amping (кроссовер 80Гц, EQ по RoomSim 'Слушатель 1', сабы инвертированы, headroom -29дБ)"
+            ;;
+        *)
+            echo "❌ Неизвестная конфигурация: $CONFIG_NAME"
+            echo ""
+            echo "Доступные конфигурации:"
+            echo "  fullrange  - Стерео для широкополосных динамиков (текущая система)"
+            echo "  biamp      - Биампинг Altec 601B (кроссовер 80Гц, EQ по RoomSim 'Слушатель 1', сабы инвертированы)"
+            echo "  biampv7/v7 - Биампинг для Altec 601B, старая архитектура (открытая сшивка саб+фронт, без кроссовера)"
+            echo "  biampflat  - Биампинг для Altec 601B, тот же кроссовер 3000Гц, без EQ/без 80Гц (для RoomSim)"
+            echo "  coral      - Coral 12 TX-50 + MK sub с EQ-коррекцией АЧХ"
+            exit 1
+            ;;
+    esac
+
+    if [ ! -f "$CONFIG_FILE" ]; then
+        echo "❌ Файл конфигурации не найден: $CONFIG_FILE"
+        exit 1
+    fi
+
+    # Проверяем валидность конфигурации
+    echo "🔍 Проверка конфигурации..."
+    if ! camilladsp -c "$CONFIG_FILE" -v &>/dev/null; then
+        echo "❌ Конфигурация невалидна!"
+        camilladsp -c "$CONFIG_FILE" -v
+        exit 1
+    fi
+    echo "✅ Конфигурация валидна"
+
+    # Останавливаем сервис
+    echo "⏸️  Остановка CamillaDSP..."
+    sudo systemctl stop camilladsp
+
+    # Обновляем симлинк
+    echo "🔗 Обновление активной конфигурации..."
+    sudo rm -f "$ACTIVE_CONFIG"
+    sudo ln -s "$CONFIG_FILE" "$ACTIVE_CONFIG"
+
+    # Запускаем сервис
+    echo "▶️  Запуск CamillaDSP..."
+    sudo systemctl start camilladsp
+
+    # Проверяем статус
+    sleep 2
+    if systemctl is-active --quiet camilladsp; then
+        echo "✅ CamillaDSP успешно запущен с новой конфигурацией"
+        echo ""
+        show_status
+    else
+        echo "❌ Ошибка запуска CamillaDSP!"
+        echo "Проверьте журнал: sudo journalctl -u camilladsp -n 30"
+        exit 1
+    fi
+}
+
+# Main
+case ${1:-status} in
+    fullrange|stereo|full)
+        switch_config "$1"
+        ;;
+    coral|coraleq|tx50)
+        switch_config "$1"
+        ;;
+    biampflat|flat|noeq)
+        switch_config "$1"
+        ;;
+    biampv7|v7)
+        switch_config "$1"
+        ;;
+    biamp|biampv10|v10|biampv9|v9|biampv8|v8|altec|601b)
+        switch_config "$1"
+        ;;
+    status|info)
+        show_status
+        ;;
+    help|--help|-h)
+        echo "CamillaDSP Configuration Switcher"
+        echo ""
+        echo "Использование: $(basename $0) [COMMAND]"
+        echo ""
+        echo "Команды:"
+        echo "  fullrange    - Переключить на стерео (широкополосные динамики)"
+        echo "  biamp        - Переключить на биампинг Altec 601B (кроссовер 80Гц, EQ по RoomSim, сабы инвертированы)"
+        echo "  biampv7 (v7) - Переключить на старую архитектуру (без кроссовера, открытая сшивка саб+фронт)"
+        echo "  biampflat    - Переключить на Altec 601B биампинг без EQ (для RoomSim)"
+        echo "  coral        - Переключить на Coral 12 TX-50 + MK sub (EQ-коррекция)"
+        echo "  status       - Показать текущую конфигурацию (по умолчанию)"
+        echo "  help         - Показать это сообщение"
+        echo ""
+        echo "Примеры:"
+        echo "  $(basename $0) fullrange    # Переключить на широкополосные"
+        echo "  $(basename $0) biamp        # Переключить на Altec биампинг"
+        echo "  $(basename $0) coral        # Переключить на Coral + EQ"
+        echo "  $(basename $0) biampflat    # Переключить на Altec биампинг без EQ"
+        echo "  $(basename $0)              # Показать статус"
+        ;;
+    *)
+        echo "❌ Неизвестная команда: $1"
+        echo "Используйте '$(basename $0) help' для справки"
+        exit 1
+        ;;
+esac
