@@ -1,10 +1,9 @@
-<!DOC    <title>Настройки аудио - Aether Player</title>
-    <!-- UPDATED: 2025-08-03 22:22 v2 -->YPE html>
+<!DOCTYPE html>
 <html lang="ru">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Настройки Аудио - Aether Player</title>
+    <title>Настройки аудио - Aether Player</title>
     <style>
         body {
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
@@ -217,18 +216,37 @@
             font-size: 0.9em;
             color: #8f8;
         }
+
+        .group-title {
+            font-size: 1.3em;
+            color: #ccc;
+            margin: 35px 0 15px;
+            padding-bottom: 8px;
+            border-bottom: 2px solid #444;
+        }
+
+        .group-title:first-of-type {
+            margin-top: 0;
+        }
     </style>
 </head>
 <body>
     <div class="header">
-        <h1>🎵 Виртуальная Стереосцена для Наушников</h1>
+        <h1>🎵 Настройки аудио</h1>
         <a href="/" class="back-button">← Назад к плееру</a>
     </div>
 
-    <div class="info-section">
-        <h3>💡 О виртуальной стереосцене</h3>
-        <p>Эта функция создает иллюзию прослушивания музыки через колонки вместо наушников. Используются психоакустические эффекты для имитации естественного восприятия звука.</p>
-        <p><strong>Рекомендация:</strong> начните с предустановки "Деликатное" и постепенно увеличивайте интенсивность по своему вкусу.</p>
+    <h2 class="group-title">🔊 Колонки</h2>
+
+    <div class="preset-section">
+        <h2>🎛️ Пресет CamillaDSP (кроссовер/EQ)</h2>
+        <p style="color:#bbb; font-size:0.9em; margin-bottom:10px; line-height:1.4;">
+            Переключение между полными конфигурациями CamillaDSP (разная топология
+            кроссовера/EQ под разные колонки). <strong>Внимание:</strong> переключение
+            перезапускает сам CamillaDSP — звук коротко пропадёт (1-2 секунды),
+            независимо от того, что сейчас играет (HDD или живой вход).
+        </p>
+        <div id="camillaPresetButtons" style="display:flex; flex-wrap:wrap; gap:10px;"></div>
     </div>
 
     <div class="preset-section">
@@ -239,6 +257,61 @@
             ли оба канала одинаково громко и нет ли заметной асимметрии звучания динамиков.
         </p>
         <button id="monoButton" class="apply-button" onclick="toggleMono()">🔊 Включить MONO</button>
+    </div>
+
+    <div class="preset-section">
+        <h2>🎚️ Фаза и задержка сабвуферов (Л/П независимо)</h2>
+        <p style="color:#bbb; font-size:0.9em; margin-bottom:10px; line-height:1.4;">
+            Настройка сведения каждого сабвуфера с основными колонками (и друг с другом)
+            в зоне перекрытия АЧХ. Сабы стоят на разном расстоянии от слушателя, поэтому
+            фаза и задержка у них независимые. Крутите задержку и переключайте фазу,
+            слушая музыку/замеряя АЧХ — цель найти положение без провала на стыке полос.
+            Изменения применяются мгновенно, без перезапуска звука.
+        </p>
+        <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap:20px;">
+            <div>
+                <h3 style="margin-top:0; color:#4488ff;">⬅️ Левый сабвуфер</h3>
+                <button id="subPhaseButton_l" class="apply-button" onclick="toggleSubPhase('l')">🔄 Фаза: 0°</button>
+                <div class="slider-group" style="margin-top:15px;">
+                    <label for="subDelaySlider_l">Задержка: <span id="subDelayValue_l">0.0</span> мс</label>
+                    <input type="range" id="subDelaySlider_l" min="0" max="20" step="0.1" value="0"
+                           oninput="updateSubDelayLabel('l', this.value)" onchange="setSubDelay('l', this.value)">
+                </div>
+            </div>
+            <div>
+                <h3 style="margin-top:0; color:#4488ff;">➡️ Правый сабвуфер</h3>
+                <button id="subPhaseButton_r" class="apply-button" onclick="toggleSubPhase('r')">🔄 Фаза: 0°</button>
+                <div class="slider-group" style="margin-top:15px;">
+                    <label for="subDelaySlider_r">Задержка: <span id="subDelayValue_r">0.0</span> мс</label>
+                    <input type="range" id="subDelaySlider_r" min="0" max="20" step="0.1" value="0"
+                           oninput="updateSubDelayLabel('r', this.value)" onchange="setSubDelay('r', this.value)">
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="preset-section" id="mainDelaySection">
+        <h2>🎚️ Задержка основных колонок (ВЧ+НЧ вместе)</h2>
+        <p style="color:#bbb; font-size:0.9em; margin-bottom:10px; line-height:1.4;">
+            Задержка саба может только <em>добавлять</em> время, а не "опережать" — если бас
+            по АЧХ просел (например, после перестановки саба) и нужно наоборот притормозить
+            колонки относительно сабов, используйте этот слайдер. ВЧ и НЧ колонки сдвигаются
+            вместе, одним значением — их взаимное выравнивание на кроссовере 3000 Гц не ломается.
+            Доступно только в пресете Altec 601B биамп.
+        </p>
+        <div class="slider-group">
+            <label for="mainDelaySlider">Задержка колонок: <span id="mainDelayValue">0.0</span> мс</label>
+            <input type="range" id="mainDelaySlider" min="0" max="20" step="0.1" value="0"
+                   oninput="updateMainDelayLabel(this.value)" onchange="setMainDelay(this.value)">
+        </div>
+    </div>
+
+    <h2 class="group-title">🎧 Наушники — виртуальная стереосцена</h2>
+
+    <div class="info-section">
+        <h3>💡 О виртуальной стереосцене</h3>
+        <p>Эта функция создает иллюзию прослушивания музыки через колонки вместо наушников. Используются психоакустические эффекты для имитации естественного восприятия звука.</p>
+        <p><strong>Рекомендация:</strong> начните с предустановки "Деликатное" и постепенно увеличивайте интенсивность по своему вкусу.</p>
     </div>
 
     <div class="preset-section">
@@ -372,7 +445,66 @@
             loadPresets();
             setupSliders();
             loadMonoStatus();
+            loadSubStatus();
+            loadMainDelayStatus();
+            loadCamillaPresets();
         });
+
+        async function loadCamillaPresets() {
+            const container = document.getElementById('camillaPresetButtons');
+            try {
+                const response = await fetch('/api/camilladsp/presets');
+                const data = await response.json();
+                if (data.status !== 'success') {
+                    container.textContent = 'Ошибка: ' + data.error;
+                    return;
+                }
+                container.innerHTML = '';
+                for (const preset of data.presets) {
+                    const btn = document.createElement('button');
+                    btn.className = 'apply-button';
+                    btn.id = 'camillaPreset_' + preset.key;
+                    btn.textContent = preset.label;
+                    btn.onclick = () => selectCamillaPreset(preset.key);
+                    if (preset.key === data.active) {
+                        btn.style.background = '#2a8c4a';
+                        btn.textContent = '✅ ' + preset.label;
+                    }
+                    container.appendChild(btn);
+                }
+            } catch (error) {
+                console.error('Ошибка получения списка пресетов CamillaDSP:', error);
+                container.textContent = 'Ошибка получения списка пресетов';
+            }
+        }
+
+        async function selectCamillaPreset(key) {
+            if (!confirm('Переключить пресет CamillaDSP? Звук коротко пропадёт (1-2 секунды).')) {
+                return;
+            }
+            const buttons = document.querySelectorAll('#camillaPresetButtons button');
+            buttons.forEach(b => b.disabled = true);
+            try {
+                const response = await fetch('/api/camilladsp/preset/select', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ preset: key })
+                });
+                const data = await response.json();
+                if (data.status === 'success') {
+                    showStatus('Пресет CamillaDSP переключен: ' + key, 'info');
+                    await loadCamillaPresets();
+                    await loadMainDelayStatus();
+                    await loadSubStatus();
+                } else {
+                    showStatus('Ошибка переключения пресета: ' + data.error, 'error');
+                }
+            } catch (error) {
+                showStatus('Ошибка переключения пресета: ' + error.message, 'error');
+            } finally {
+                buttons.forEach(b => b.disabled = false);
+            }
+        }
 
         let monoEnabled = false;
 
@@ -421,6 +553,118 @@
             } else {
                 btn.textContent = '🔊 Включить MONO';
                 btn.style.background = '';
+            }
+        }
+
+        let subPhaseInverted = { l: false, r: false };
+
+        async function loadSubStatus() {
+            try {
+                const response = await fetch('/api/sub/status');
+                const data = await response.json();
+                if (data.status === 'success') {
+                    for (const side of ['l', 'r']) {
+                        subPhaseInverted[side] = data[side].inverted;
+                        updateSubPhaseButton(side);
+                        const slider = document.getElementById('subDelaySlider_' + side);
+                        slider.value = data[side].delay_ms;
+                        updateSubDelayLabel(side, data[side].delay_ms);
+                    }
+                } else {
+                    console.error('Ошибка получения статуса сабвуферов:', data.error);
+                }
+            } catch (error) {
+                console.error('Ошибка получения статуса сабвуферов:', error);
+            }
+        }
+
+        async function toggleSubPhase(side) {
+            const btn = document.getElementById('subPhaseButton_' + side);
+            btn.disabled = true;
+            try {
+                const response = await fetch('/api/sub/phase', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ side: side, inverted: !subPhaseInverted[side] })
+                });
+                const data = await response.json();
+                if (data.status === 'success') {
+                    subPhaseInverted[side] = data.inverted;
+                    updateSubPhaseButton(side);
+                    showStatus('Фаза ' + (side === 'l' ? 'левого' : 'правого') + ' саба: ' + (subPhaseInverted[side] ? '180°' : '0°'), 'info');
+                } else {
+                    showStatus('Ошибка фазы сабвуфера: ' + data.error, 'error');
+                }
+            } catch (error) {
+                showStatus('Ошибка переключения фазы сабвуфера: ' + error.message, 'error');
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
+        function updateSubPhaseButton(side) {
+            const btn = document.getElementById('subPhaseButton_' + side);
+            btn.textContent = subPhaseInverted[side] ? '🔄 Фаза: 180°' : '🔄 Фаза: 0°';
+            btn.style.background = subPhaseInverted[side] ? '#cc4444' : '';
+        }
+
+        function updateSubDelayLabel(side, value) {
+            document.getElementById('subDelayValue_' + side).textContent = parseFloat(value).toFixed(1);
+        }
+
+        async function setSubDelay(side, value) {
+            try {
+                const response = await fetch('/api/sub/delay', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ side: side, delay_ms: parseFloat(value) })
+                });
+                const data = await response.json();
+                if (data.status !== 'success') {
+                    showStatus('Ошибка задержки сабвуфера: ' + data.error, 'error');
+                }
+            } catch (error) {
+                showStatus('Ошибка установки задержки сабвуфера: ' + error.message, 'error');
+            }
+        }
+
+        async function loadMainDelayStatus() {
+            const section = document.getElementById('mainDelaySection');
+            try {
+                const response = await fetch('/api/main/status');
+                const data = await response.json();
+                if (data.status === 'success') {
+                    section.style.display = '';
+                    const slider = document.getElementById('mainDelaySlider');
+                    slider.value = data.delay_ms;
+                    updateMainDelayLabel(data.delay_ms);
+                } else {
+                    // Доступно только в пресете Altec 601B биамп - в остальных прячем блок
+                    section.style.display = 'none';
+                }
+            } catch (error) {
+                console.error('Ошибка получения статуса задержки колонок:', error);
+                section.style.display = 'none';
+            }
+        }
+
+        function updateMainDelayLabel(value) {
+            document.getElementById('mainDelayValue').textContent = parseFloat(value).toFixed(1);
+        }
+
+        async function setMainDelay(value) {
+            try {
+                const response = await fetch('/api/main/delay', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ delay_ms: parseFloat(value) })
+                });
+                const data = await response.json();
+                if (data.status !== 'success') {
+                    showStatus('Ошибка задержки колонок: ' + data.error, 'error');
+                }
+            } catch (error) {
+                showStatus('Ошибка установки задержки колонок: ' + error.message, 'error');
             }
         }
 

@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Сеть - Aether Player</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background: #222;
+            color: #eee;
+            max-width: 1000px;
+            margin: 20px auto;
+            padding: 20px;
+        }
+
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 30px;
+            padding-bottom: 15px;
+            border-bottom: 2px solid #444;
+        }
+
+        .back-button {
+            background: #666;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 5px;
+            text-decoration: none;
+            cursor: pointer;
+        }
+
+        .back-button:hover {
+            background: #777;
+        }
+
+        .preset-section {
+            background: #2a2a2a;
+            border-radius: 10px;
+            padding: 20px;
+            margin-bottom: 30px;
+        }
+
+        .info-section {
+            background: #1a2a3a;
+            border-left: 4px solid #4488ff;
+            padding: 15px;
+            margin-bottom: 20px;
+            border-radius: 0 5px 5px 0;
+        }
+
+        .apply-button {
+            background: #4488ff;
+            color: white;
+            padding: 12px 24px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 1.1em;
+            width: 100%;
+            margin-top: 15px;
+        }
+
+        .apply-button:hover {
+            background: #3377ee;
+        }
+
+        .apply-button:disabled {
+            background: #666;
+            cursor: not-allowed;
+        }
+
+        .status-message {
+            padding: 10px;
+            border-radius: 5px;
+            margin-top: 15px;
+            display: none;
+        }
+
+        .status-message.success {
+            background: #2a4a2a;
+            color: #8f8;
+            border: 1px solid #4a4;
+        }
+
+        .status-message.error {
+            background: #4a2a2a;
+            color: #f88;
+            border: 1px solid #a44;
+        }
+
+        .status-message.info {
+            background: #2a2a4a;
+            color: #88f;
+            border: 1px solid #44a;
+        }
+
+        .current-net {
+            font-size: 1.1em;
+            margin-bottom: 10px;
+        }
+
+        .network-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+            gap: 15px;
+            margin-top: 15px;
+        }
+
+        .network-card {
+            background: #333;
+            border: 2px solid #444;
+            border-radius: 8px;
+            padding: 15px;
+            transition: all 0.2s ease;
+        }
+
+        .network-card.active {
+            border-color: #4488ff;
+            background: #2a3a4a;
+            box-shadow: 0 0 15px rgba(68, 136, 255, 0.4);
+        }
+
+        .network-head {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            cursor: pointer;
+        }
+
+        .network-name {
+            font-size: 1.1em;
+            font-weight: bold;
+            color: #4488ff;
+        }
+
+        .network-card.active .network-name {
+            color: #66aaff;
+        }
+
+        .network-meta {
+            color: #999;
+            font-size: 0.85em;
+            white-space: nowrap;
+        }
+
+        .network-form {
+            display: none;
+            margin-top: 12px;
+        }
+
+        .network-form.open {
+            display: block;
+        }
+
+        .network-form input[type="password"] {
+            width: 100%;
+            box-sizing: border-box;
+            padding: 8px 10px;
+            border-radius: 5px;
+            border: 1px solid #555;
+            background: #222;
+            color: #eee;
+            font-size: 1em;
+            margin-bottom: 10px;
+        }
+
+        .scan-button {
+            background: #555;
+            color: white;
+            padding: 10px 18px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 1em;
+        }
+
+        .scan-button:hover {
+            background: #666;
+        }
+
+        .scan-button:disabled {
+            background: #444;
+            cursor: not-allowed;
+        }
+
+        .switch-progress {
+            display: none;
+            margin-top: 15px;
+            padding: 12px;
+            border-radius: 5px;
+            background: #3a3a1a;
+            border: 1px solid #aa4;
+            color: #ee8;
+        }
+
+        .switch-progress.visible {
+            display: block;
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>🌐 Сеть</h1>
+        <a href="/" class="back-button">← Назад к плееру</a>
+    </div>
+
+    <div class="info-section">
+        <p><strong>Как это работает:</strong> при подключении Pi пробует новую сеть и проверяет её
+        (~20 секунд). Если что-то пошло не так (например, неверный пароль) — Pi автоматически
+        вернётся в прежнюю сеть, доступ к этой странице не потеряется.</p>
+        <p>Если переключение <strong>получится</strong>, Pi перейдёт в новую сеть — если ваше
+        устройство осталось в старой сети, страница перестанет отвечать. Это нормально: переключите
+        своё устройство на ту же сеть и откройте страницу заново.</p>
+    </div>
+
+    <div class="preset-section">
+        <div class="current-net" id="currentNet">Загрузка текущей сети…</div>
+        <button class="scan-button" id="scanButton" onclick="scanNetworks()">🔄 Обновить список сетей</button>
+
+        <div class="switch-progress" id="switchProgress"></div>
+
+        <div class="network-grid" id="networkGrid">
+            <!-- Сети будут загружены через JavaScript -->
+        </div>
+    </div>
+
+    <div id="statusMessage" class="status-message"></div>
+
+    <script>
+        let currentSsid = null;
+        let pollTimer = null;
+
+        document.addEventListener('DOMContentLoaded', function() {
+            loadStatus();
+            scanNetworks();
+        });
+
+        async function loadStatus() {
+            try {
+                const response = await fetch('/api/network/status');
+                const data = await response.json();
+                if (data.status === 'success') {
+                    currentSsid = data.ssid;
+                    const el = document.getElementById('currentNet');
+                    el.textContent = data.connected
+                        ? ('✅ Подключено к: ' + (data.ssid || '(неизвестно)'))
+                        : '⚠️ Не подключено к WiFi';
+
+                    if (data.switch.in_progress) {
+                        showProgress('Подключение к "' + data.switch.target_ssid + '"… проверка займёт ~20 секунд.');
+                        schedulePoll();
+                    } else if (data.switch.result) {
+                        reportSwitchResult(data.switch);
+                    }
+                }
+            } catch (error) {
+                console.error('Ошибка получения статуса сети:', error);
+            }
+        }
+
+        function schedulePoll() {
+            if (pollTimer) return;
+            pollTimer = setInterval(async () => {
+                try {
+                    const response = await fetch('/api/network/status');
+                    const data = await response.json();
+                    if (data.status === 'success' && !data.switch.in_progress) {
+                        clearInterval(pollTimer);
+                        pollTimer = null;
+                        reportSwitchResult(data.switch);
+                        currentSsid = data.ssid;
+                        const el = document.getElementById('currentNet');
+                        el.textContent = data.connected
+                            ? ('✅ Подключено к: ' + (data.ssid || '(неизвестно)'))
+                            : '⚠️ Не подключено к WiFi';
+                        scanNetworks();
+                    }
+                } catch (error) {
+                    // Сеть могла временно пропасть во время переключения - это ожидаемо, просто ждём дальше
+                }
+            }, 2000);
+        }
+
+        function reportSwitchResult(sw) {
+            hideProgress();
+            if (sw.result === 'success') {
+                showStatus('✅ Успешно подключились к "' + sw.target_ssid + '"', 'success');
+            } else if (sw.result === 'rolled_back') {
+                showStatus('❌ Не удалось подключиться к "' + sw.target_ssid + '" (' + (sw.error || '') + ') — автоматически вернулись в прежнюю сеть', 'error');
+            } else if (sw.result === 'failed') {
+                showStatus('❌ Переключение не удалось, и откат тоже не сработал (' + (sw.error || '') + ') — может понадобиться ручное вмешательство', 'error');
+            }
+        }
+
+        function showProgress(text) {
+            const el = document.getElementById('switchProgress');
+            el.textContent = '⏳ ' + text;
+            el.classList.add('visible');
+        }
+
+        function hideProgress() {
+            document.getElementById('switchProgress').classList.remove('visible');
+        }
+
+        async function scanNetworks() {
+            const btn = document.getElementById('scanButton');
+            const grid = document.getElementById('networkGrid');
+            btn.disabled = true;
+            btn.textContent = '🔄 Сканирование…';
+            try {
+                const response = await fetch('/api/network/scan');
+                const data = await response.json();
+                if (data.status !== 'success') {
+                    showStatus('Ошибка сканирования: ' + data.error, 'error');
+                    return;
+                }
+                grid.innerHTML = '';
+                for (const net of data.networks) {
+                    grid.appendChild(buildNetworkCard(net));
+                }
+            } catch (error) {
+                showStatus('Ошибка сканирования: ' + error.message, 'error');
+            } finally {
+                btn.disabled = false;
+                btn.textContent = '🔄 Обновить список сетей';
+            }
+        }
+
+        function buildNetworkCard(net) {
+            const card = document.createElement('div');
+            card.className = 'network-card' + (net.active ? ' active' : '');
+
+            const isOpen = !net.security || net.security === 'open';
+            const lock = isOpen ? '🔓' : '🔒';
+
+            const head = document.createElement('div');
+            head.className = 'network-head';
+            head.innerHTML = `
+                <span class="network-name">${net.active ? '✅ ' : ''}${escapeHtml(net.ssid)}</span>
+                <span class="network-meta">${lock} ${net.signal}%</span>
+            `;
+
+            const form = document.createElement('div');
+            form.className = 'network-form';
+
+            if (net.active) {
+                head.onclick = null;
+            } else if (isOpen) {
+                head.onclick = () => connectToNetwork(net.ssid, '');
+                head.style.cursor = 'pointer';
+            } else {
+                form.innerHTML = `
+                    <input type="password" placeholder="Пароль от «${escapeHtml(net.ssid)}»">
+                    <button class="apply-button">Подключиться</button>
+                `;
+                const input = form.querySelector('input');
+                const connectBtn = form.querySelector('button');
+                connectBtn.onclick = () => connectToNetwork(net.ssid, input.value);
+                input.addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter') connectToNetwork(net.ssid, input.value);
+                });
+                head.onclick = () => form.classList.toggle('open');
+                head.style.cursor = 'pointer';
+            }
+
+            card.appendChild(head);
+            card.appendChild(form);
+            return card;
+        }
+
+        async function connectToNetwork(ssid, password) {
+            if (!confirm('Переключиться на сеть "' + ssid + '"? Если не получится — Pi автоматически вернётся в текущую сеть.')) {
+                return;
+            }
+            try {
+                const response = await fetch('/api/network/connect', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ ssid: ssid, password: password })
+                });
+                const data = await response.json();
+                if (data.status === 'success') {
+                    showProgress('Подключение к "' + ssid + '"… проверка займёт ~20 секунд.');
+                    showStatus(data.message, 'info');
+                    schedulePoll();
+                } else {
+                    showStatus('Ошибка: ' + data.error, 'error');
+                }
+            } catch (error) {
+                showStatus('Ошибка запуска подключения: ' + error.message, 'error');
+            }
+        }
+
+        function escapeHtml(s) {
+            const div = document.createElement('div');
+            div.textContent = s;
+            return div.innerHTML;
+        }
+
+        function showStatus(message, type) {
+            const statusDiv = document.getElementById('statusMessage');
+            statusDiv.textContent = message;
+            statusDiv.className = `status-message ${type}`;
+            statusDiv.style.display = 'block';
+
+            setTimeout(() => {
+                statusDiv.style.display = 'none';
+            }, 8000);
+        }
+    </script>
+</body>
+</html>

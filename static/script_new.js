@@ -419,9 +419,30 @@ document.addEventListener('DOMContentLoaded', () => {
                 method: 'POST',
                 headers: {'Content-Type': 'application/x-www-form-urlencoded'},
                 body: requestBody
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.source_warning) {
+                    showSourceWarning(data.source_warning);
+                }
+            })
+            .catch(error => {
+                console.error("[ERROR] Ошибка воспроизведения:", error);
             });
         });
     });
+
+    // Предупреждение, если выбранный источник (вкладка "Источник") не HDD
+    function showSourceWarning(message) {
+        const toast = document.getElementById('source-warning-toast');
+        if (!toast) return;
+        toast.textContent = '⚠️ ' + message;
+        toast.style.display = 'block';
+        clearTimeout(toast._hideTimeout);
+        toast._hideTimeout = setTimeout(() => {
+            toast.style.display = 'none';
+        }, 8000);
+    }
 
         // Кнопки просмотра изображений
     document.querySelectorAll('.view-button').forEach(button => {

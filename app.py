@@ -976,6 +976,11 @@ def audio_settings():
     """Страница настроек виртуальной стереосцены"""
     return render_template("audio_settings.html")
 
+@app.route("/network")
+def network_page():
+    """Страница управления WiFi-сетями"""
+    return render_template("network.html")
+
 @app.route("/source")
 def audio_source():
     """Страница выбора источника звука (HDD / Вход 1-2 / Вход 3-4)"""
@@ -1214,7 +1219,21 @@ def play():
     # Для аудио и видео используем MPV
     if file_type not in ['audio', 'video']:
         return jsonify({'status': 'error', 'message': 'Неподдерживаемый тип файла'})
-    
+
+    # Если на вкладке "Источник" выбран не HDD, CamillaDSP слушает внешний вход,
+    # а не MPV - воспроизведение запустится, но звука не будет. Предупреждаем,
+    # но не блокируем (пользователь может переключить источник уже после старта).
+    source_warning = None
+    try:
+        current_source = _get_current_audio_source()
+        if current_source != 'hdd':
+            source_warning = (
+                f"Текущий источник звука: {SOURCE_LABELS.get(current_source, current_source)}. "
+                f"Воспроизведение с HDD не будет слышно, пока источник не переключён на вкладке «Источник»."
+            )
+    except Exception as e:
+        logger.warning(f"Не удалось проверить текущий источник звука перед воспроизведением: {e}")
+
     # Подготавливаем MPV
     ensure_mpv_is_running()
 
@@ -1293,7 +1312,10 @@ def play():
             player_state['start_time'] = start_seconds
             # current_cue_track обновится автоматически в update_position_if_playing
             emit_status_update()
-            return jsonify({'status': 'ok', 'message': 'CUE трек переключён'})
+            resp = {'status': 'ok', 'message': 'CUE трек переключён'}
+            if source_warning:
+                resp['source_warning'] = source_warning
+            return jsonify(resp)
         except (ValueError, TypeError) as e:
             logger.warning(f"Некорректное время начала для seek: {start_time}, ошибка: {e}")
             return jsonify({'status': 'error', 'message': 'Некорректное время начала'})
@@ -1426,8 +1448,11 @@ def play():
     
     logger.info(f"Воспроизведение запущено: {player_state['track']}")
     emit_status_update()
-    
-    return jsonify({'status': 'ok'})
+
+    resp = {'status': 'ok'}
+    if source_warning:
+        resp['source_warning'] = source_warning
+    return jsonify(resp)
 
 @app.route("/toggle_pause", methods=['POST'])
 def toggle_pause():
@@ -2529,23 +2554,30 @@ def navigate_hdmi_display_image():
 
 # ===== API для переключения источника звука (HDD / Вход 1-2 / Вход 3-4) =====
 
+SOURCE_LABELS = {'hdd': 'HDD', 'in12': 'Вход 1-2', 'in34': 'Вход 3-4', 'bluetooth': 'Bluetooth'}
+
+def _get_current_audio_source():
+    """Текущий активный источник звука ('hdd'/'in12'/'in34'/'bluetooth'), который слушает CamillaDSP.
+    При ошибке опроса возвращает 'hdd' (значение по умолчанию), чтобы не блокировать воспроизведение."""
+    result = subprocess.run(['/usr/local/bin/audio-input', '--json', 'status'],
+                             capture_output=True, text=True, timeout=10)
+    data = json.loads(result.stdout)
+    return data.get('source', 'hdd')
+
 @app.route("/api/source/status", methods=['GET'])
 def get_audio_source_status():
     """Текущий активный источник звука, который слушает CamillaDSP"""
     try:
-        result = subprocess.run(['/usr/local/bin/audio-input', '--json', 'status'],
-                                 capture_output=True, text=True, timeout=10)
-        data = json.loads(result.stdout)
-        return jsonify({'status': 'success', 'source': data.get('source', 'hdd')})
+        return jsonify({'status': 'success', 'source': _get_current_audio_source()})
     except Exception as e:
         logger.error(f"Ошибка получения статуса источника звука: {e}")
         return jsonify({'status': 'error', 'error': str(e)})
 
 @app.route("/api/source/select", methods=['POST'])
 def select_audio_source():
-    """Переключить источник звука: hdd / in12 (вход 1-2) / in34 (вход 3-4)"""
+    """Переключить источник звука: hdd / in12 (вход 1-2) / in34 (вход 3-4) / bluetooth"""
     source = request.json.get('source', 'hdd')
-    if source not in ('hdd', 'in12', 'in34'):
+    if source not in ('hdd', 'in12', 'in34', 'bluetooth'):
         return jsonify({'status': 'error', 'error': f'Неизвестный источник: {source}'})
     try:
         result = subprocess.run(['/usr/local/bin/audio-input', source],
@@ -2558,6 +2590,88 @@ def select_audio_source():
             return jsonify({'status': 'error', 'error': result.stderr or result.stdout})
     except Exception as e:
         logger.error(f"Исключение при переключении источника звука: {e}")
+        return jsonify({'status': 'error', 'error': str(e)})
+
+# ===== API для временного окна сопряжения Bluetooth (2026-12-23) =====
+# Модель безопасности: вместо постоянной discoverable/pairable (любое устройство
+# в радиусе могло бы сопрячься без подтверждения - см. bt-agent.service,
+# NoInputNoOutput/Just Works) сопряжение новых устройств теперь разрешается
+# только на ограниченное время, включаемое отсюда. Сам веб-интерфейс
+# aether-player доступен только из локальной сети (порт 8080 ограничен
+# файрволом до LAN/localhost - см. /etc/iptables/rules.v4 и rules.v6), поэтому
+# включить окно сопряжения может только тот, кто уже в сети Anna. Уже
+# сопряжённые устройства (телефон) продолжают переподключаться в обычном
+# режиме, когда окно закрыто - discoverable/pairable нужны только для НОВОГО
+# сопряжения.
+
+BLUETOOTH_PAIRING_WINDOW_SEC = 180
+
+bluetooth_pairing_lock = threading.Lock()
+bluetooth_pairing_state = {'enabled': False, 'enabled_at': None}
+
+def _bluetoothctl(*args):
+    return subprocess.run(['bluetoothctl', *args], capture_output=True, text=True, timeout=10)
+
+def _bluetooth_pairing_timeout_worker(generation):
+    time.sleep(BLUETOOTH_PAIRING_WINDOW_SEC)
+    with bluetooth_pairing_lock:
+        # Если за время ожидания окно уже продлили повторным нажатием
+        # (новое generation) - эта, более старая, попытка выключения не нужна.
+        if bluetooth_pairing_state.get('generation') != generation:
+            return
+        _bluetoothctl('discoverable', 'off')
+        _bluetoothctl('pairable', 'off')
+        bluetooth_pairing_state['enabled'] = False
+        bluetooth_pairing_state['enabled_at'] = None
+        logger.info("Окно сопряжения Bluetooth закрыто (истекло время)")
+
+@app.route("/api/bluetooth/pairing/status", methods=['GET'])
+def get_bluetooth_pairing_status():
+    with bluetooth_pairing_lock:
+        enabled = bluetooth_pairing_state['enabled']
+        enabled_at = bluetooth_pairing_state['enabled_at']
+    remaining = 0
+    if enabled and enabled_at is not None:
+        remaining = max(0, int(BLUETOOTH_PAIRING_WINDOW_SEC - (time.time() - enabled_at)))
+    return jsonify({'status': 'success', 'enabled': enabled, 'remaining_seconds': remaining})
+
+@app.route("/api/bluetooth/pairing/enable", methods=['POST'])
+def enable_bluetooth_pairing():
+    """Открыть окно сопряжения новых Bluetooth-устройств на BLUETOOTH_PAIRING_WINDOW_SEC
+    секунд. Повторный вызов просто продлевает окно заново."""
+    try:
+        r1 = _bluetoothctl('discoverable', 'on')
+        r2 = _bluetoothctl('pairable', 'on')
+        if r1.returncode != 0 or r2.returncode != 0:
+            return jsonify({'status': 'error', 'error': (r1.stderr or r1.stdout or '') + (r2.stderr or r2.stdout or '')})
+
+        with bluetooth_pairing_lock:
+            generation = bluetooth_pairing_state.get('generation', 0) + 1
+            bluetooth_pairing_state['generation'] = generation
+            bluetooth_pairing_state['enabled'] = True
+            bluetooth_pairing_state['enabled_at'] = time.time()
+
+        threading.Thread(target=_bluetooth_pairing_timeout_worker, args=(generation,), daemon=True).start()
+        logger.info(f"Окно сопряжения Bluetooth открыто на {BLUETOOTH_PAIRING_WINDOW_SEC}с")
+        return jsonify({'status': 'success', 'remaining_seconds': BLUETOOTH_PAIRING_WINDOW_SEC})
+    except Exception as e:
+        logger.error(f"Ошибка открытия окна сопряжения Bluetooth: {e}")
+        return jsonify({'status': 'error', 'error': str(e)})
+
+@app.route("/api/bluetooth/pairing/disable", methods=['POST'])
+def disable_bluetooth_pairing():
+    """Закрыть окно сопряжения раньше срока."""
+    try:
+        _bluetoothctl('discoverable', 'off')
+        _bluetoothctl('pairable', 'off')
+        with bluetooth_pairing_lock:
+            bluetooth_pairing_state['generation'] = bluetooth_pairing_state.get('generation', 0) + 1
+            bluetooth_pairing_state['enabled'] = False
+            bluetooth_pairing_state['enabled_at'] = None
+        logger.info("Окно сопряжения Bluetooth закрыто вручную")
+        return jsonify({'status': 'success'})
+    except Exception as e:
+        logger.error(f"Ошибка закрытия окна сопряжения Bluetooth: {e}")
         return jsonify({'status': 'error', 'error': str(e)})
 
 # ===== API для кнопки MONO (проверка симметрии усиления/колонок на слух) =====
@@ -2620,6 +2734,640 @@ def toggle_mono():
     except Exception as e:
         logger.error(f"Ошибка переключения MONO: {e}")
         return jsonify({'status': 'error', 'error': str(e)})
+
+# ===== API для фазы/задержки сабвуферов (сведение с основными колонками) =====
+# Независимые Л/П (2026-11-08): сабы стоят на разном расстоянии от
+# слушателя и выровнять физически нельзя, поэтому у каждого свой фильтр.
+
+SUB_PHASE_FILTER_NAMES = {'l': 'Sub_Phase_L', 'r': 'Sub_Phase_R'}
+SUB_DELAY_FILTER_NAMES = {'l': 'Sub_Delay_L', 'r': 'Sub_Delay_R'}
+SUB_DELAY_MAX_MS = 20.0
+
+def _sub_side_from_request(body):
+    """Извлекает и валидирует сторону саба ('l'/'r') из тела запроса."""
+    side = str(body.get('side', '')).lower()
+    if side not in ('l', 'r'):
+        raise ValueError("Параметр 'side' должен быть 'l' или 'r'")
+    return side
+
+# Фаза/задержка каждого саба общие для всех пресетов (одни и те же физические
+# сабвуферы и комната, независимо от того, какие колонки сейчас играют) - при
+# живом изменении значение пишется live через WebSocket (для немедленного
+# эффекта) и дополнительно на диск, во ВСЕ пресеты сразу, чтобы выбор
+# переживал перезапуск CamillaDSP/перезагрузку Pi, но менять его можно в
+# любой момент через веб-интерфейс.
+CAMILLADSP_CONFIG_DIR = "/etc/camilladsp/configs"
+CAMILLADSP_PRESET_FILES = [
+    os.path.join(CAMILLADSP_CONFIG_DIR, "fullrange-stereo.yml"),
+    os.path.join(CAMILLADSP_CONFIG_DIR, "coral12-tx50-eq.yml"),
+    os.path.join(CAMILLADSP_CONFIG_DIR, "altec601b-biamp-3000hz-flat.yml"),
+]
+
+def _patch_yaml_scalar(file_path, filter_name, param_name, new_value_literal):
+    """Точечно меняет один скалярный параметр (например 'inverted' внутри
+    parameters фильтра Sub_Phase) в YAML-конфиге CamillaDSP на диске, не
+    трогая остальные строки и комментарии - в отличие от полного
+    yaml.safe_load()+dump(), который уничтожил бы все комментарии в файле."""
+    with open(file_path, 'r', encoding='utf-8') as fh:
+        lines = fh.readlines()
+
+    def indent_of(line):
+        return len(line) - len(line.lstrip(' '))
+
+    filter_line_idx = None
+    filter_indent = None
+    for i, line in enumerate(lines):
+        if line.strip() == f"{filter_name}:":
+            filter_line_idx = i
+            filter_indent = indent_of(line)
+            break
+    if filter_line_idx is None:
+        raise ValueError(f"Фильтр {filter_name} не найден в {file_path}")
+
+    block_end = len(lines)
+    for j in range(filter_line_idx + 1, len(lines)):
+        line = lines[j]
+        if line.strip() == '':
+            continue
+        if indent_of(line) <= filter_indent:
+            block_end = j
+            break
+
+    param_idx = None
+    for j in range(filter_line_idx + 1, block_end):
+        if line_strip := lines[j].strip():
+            if line_strip.startswith(f"{param_name}:"):
+                param_idx = j
+                break
+    if param_idx is None:
+        raise ValueError(f"Параметр {param_name} не найден в блоке {filter_name} ({file_path})")
+
+    leading_ws = lines[param_idx][:indent_of(lines[param_idx])]
+    lines[param_idx] = f"{leading_ws}{param_name}: {new_value_literal}\n"
+
+    with open(file_path, 'w', encoding='utf-8') as fh:
+        fh.writelines(lines)
+
+def _persist_sub_param_to_disk(filter_name, param_name, new_value_literal):
+    """Сохраняет параметр фильтра сабвуфера во все пресеты на диске.
+    Возвращает список ошибок (пустой список = везде успешно)."""
+    errors = []
+    for path in CAMILLADSP_PRESET_FILES:
+        try:
+            _patch_yaml_scalar(path, filter_name, param_name, new_value_literal)
+        except Exception as e:
+            errors.append(f"{os.path.basename(path)}: {e}")
+    if errors:
+        logger.error(f"Не удалось сохранить {filter_name}.{param_name} на диск: {'; '.join(errors)}")
+    return errors
+
+@app.route("/api/sub/status", methods=['GET'])
+def get_sub_status():
+    """Текущие фаза (инверсия) и задержка обоих сабвуферов (Л/П) в активном конфиге CamillaDSP"""
+    if not CAMILLADSP_AVAILABLE:
+        return jsonify({'status': 'error', 'error': 'camilladsp library не установлена'})
+    try:
+        c = _camilladsp_client()
+        cfg = c.config.active()
+        filters = cfg.get('filters', {})
+        result = {'status': 'success', 'max_delay_ms': SUB_DELAY_MAX_MS}
+        for side in ('l', 'r'):
+            phase_filter = filters.get(SUB_PHASE_FILTER_NAMES[side])
+            delay_filter = filters.get(SUB_DELAY_FILTER_NAMES[side])
+            if phase_filter is None or delay_filter is None:
+                return jsonify({'status': 'error', 'error': f"Фильтры {SUB_PHASE_FILTER_NAMES[side]}/{SUB_DELAY_FILTER_NAMES[side]} не найдены в активном конфиге CamillaDSP"})
+            result[side] = {
+                'inverted': bool(phase_filter['parameters'].get('inverted')),
+                'delay_ms': float(delay_filter['parameters'].get('delay', 0)),
+            }
+        return jsonify(result)
+    except Exception as e:
+        logger.error(f"Ошибка получения статуса фазы/задержки сабвуферов: {e}")
+        return jsonify({'status': 'error', 'error': str(e)})
+
+@app.route("/api/sub/phase", methods=['POST'])
+def set_sub_phase():
+    """Переключить полярность одного из сабвуферов (0°/180°) по 'side' ('l'/'r'), живое изменение без перезагрузки конфига"""
+    if not CAMILLADSP_AVAILABLE:
+        return jsonify({'status': 'error', 'error': 'camilladsp library не установлена'})
+    try:
+        body = request.get_json(silent=True) or {}
+        side = _sub_side_from_request(body)
+        filter_name = SUB_PHASE_FILTER_NAMES[side]
+
+        c = _camilladsp_client()
+        cfg = c.config.active()
+        phase_filter = cfg.get('filters', {}).get(filter_name)
+        if phase_filter is None:
+            return jsonify({'status': 'error', 'error': f'Фильтр {filter_name} не найден в активном конфиге CamillaDSP'})
+
+        if 'inverted' in body:
+            inverted = bool(body['inverted'])
+        else:
+            inverted = not bool(phase_filter['parameters'].get('inverted'))
+
+        c.config.set_value(f'/filters/{filter_name}/parameters/inverted', inverted)
+        logger.info(f"Фаза саба {side.upper()}: {'180°' if inverted else '0°'}")
+
+        persist_errors = _persist_sub_param_to_disk(
+            filter_name, 'inverted', 'true' if inverted else 'false'
+        )
+        return jsonify({'status': 'success', 'side': side, 'inverted': inverted, 'persisted': not persist_errors})
+    except ValueError as e:
+        return jsonify({'status': 'error', 'error': str(e)})
+    except Exception as e:
+        logger.error(f"Ошибка переключения фазы сабвуфера: {e}")
+        return jsonify({'status': 'error', 'error': str(e)})
+
+@app.route("/api/sub/delay", methods=['POST'])
+def set_sub_delay():
+    """Установить задержку одного из сабвуферов по 'side' ('l'/'r') в мс (0..SUB_DELAY_MAX_MS), живое изменение без перезагрузки конфига"""
+    if not CAMILLADSP_AVAILABLE:
+        return jsonify({'status': 'error', 'error': 'camilladsp library не установлена'})
+    try:
+        body = request.get_json(silent=True) or {}
+        side = _sub_side_from_request(body)
+        filter_name = SUB_DELAY_FILTER_NAMES[side]
+
+        if 'delay_ms' not in body:
+            return jsonify({'status': 'error', 'error': 'Не передан параметр delay_ms'})
+        delay_ms = float(body['delay_ms'])
+        delay_ms = max(0.0, min(SUB_DELAY_MAX_MS, delay_ms))
+
+        c = _camilladsp_client()
+        cfg = c.config.active()
+        if filter_name not in cfg.get('filters', {}):
+            return jsonify({'status': 'error', 'error': f'Фильтр {filter_name} не найден в активном конфиге CamillaDSP'})
+
+        c.config.set_value(f'/filters/{filter_name}/parameters/delay', delay_ms)
+        logger.info(f"Задержка саба {side.upper()}: {delay_ms:.1f} мс")
+
+        persist_errors = _persist_sub_param_to_disk(
+            filter_name, 'delay', f"{delay_ms:g}"
+        )
+        return jsonify({'status': 'success', 'side': side, 'delay_ms': delay_ms, 'persisted': not persist_errors})
+    except ValueError as e:
+        return jsonify({'status': 'error', 'error': str(e)})
+    except Exception as e:
+        logger.error(f"Ошибка установки задержки сабвуфера: {e}")
+        return jsonify({'status': 'error', 'error': str(e)})
+
+# ===== API для задержки основных колонок (ВЧ+НЧ вместе, относительно сабов) =====
+# Только пресет Altec 601B биамп (2026-11-08): Sub_Delay_L/R может только
+# ДОБАВЛЯТЬ задержку сабам, а не "опередить" время - если по факту нужно
+# притормозить колонки относительно сабов (например, после перестановки
+# саба бас по АЧХ просел), это единственный способ. У fullrange/coral
+# пресетов другая архитектура каналов (другие физические колонки), поэтому
+# этот фильтр есть только в Altec-конфиге - эта настройка НЕ общая между
+# пресетами, в отличие от фазы/задержки сабов.
+
+MAIN_DELAY_FILTER_NAME = "Main_Delay"
+MAIN_DELAY_MAX_MS = 20.0
+
+@app.route("/api/main/status", methods=['GET'])
+def get_main_delay_status():
+    """Текущая задержка основных колонок (ВЧ+НЧ вместе) в активном конфиге CamillaDSP"""
+    if not CAMILLADSP_AVAILABLE:
+        return jsonify({'status': 'error', 'error': 'camilladsp library не установлена'})
+    try:
+        c = _camilladsp_client()
+        cfg = c.config.active()
+        delay_filter = cfg.get('filters', {}).get(MAIN_DELAY_FILTER_NAME)
+        if delay_filter is None:
+            return jsonify({'status': 'error', 'error': 'Эта настройка доступна только в пресете Altec 601B биамп'})
+        return jsonify({
+            'status': 'success',
+            'delay_ms': float(delay_filter['parameters'].get('delay', 0)),
+            'max_delay_ms': MAIN_DELAY_MAX_MS,
+        })
+    except Exception as e:
+        logger.error(f"Ошибка получения статуса задержки колонок: {e}")
+        return jsonify({'status': 'error', 'error': str(e)})
+
+@app.route("/api/main/delay", methods=['POST'])
+def set_main_delay():
+    """Установить задержку основных колонок (ВЧ+НЧ вместе) в мс (0..MAIN_DELAY_MAX_MS)"""
+    if not CAMILLADSP_AVAILABLE:
+        return jsonify({'status': 'error', 'error': 'camilladsp library не установлена'})
+    try:
+        body = request.get_json(silent=True) or {}
+        if 'delay_ms' not in body:
+            return jsonify({'status': 'error', 'error': 'Не передан параметр delay_ms'})
+        delay_ms = float(body['delay_ms'])
+        delay_ms = max(0.0, min(MAIN_DELAY_MAX_MS, delay_ms))
+
+        c = _camilladsp_client()
+        cfg = c.config.active()
+        if MAIN_DELAY_FILTER_NAME not in cfg.get('filters', {}):
+            return jsonify({'status': 'error', 'error': 'Эта настройка доступна только в пресете Altec 601B биамп'})
+
+        c.config.set_value(f'/filters/{MAIN_DELAY_FILTER_NAME}/parameters/delay', delay_ms)
+        logger.info(f"Задержка основных колонок: {delay_ms:.1f} мс")
+
+        try:
+            # Пишем в файл РЕАЛЬНО активного пресета (симлинк active-config.yml),
+            # а не в фиксированное имя файла - раньше тут был хардкод на
+            # "altec601b-biamp-3000hz.yml" без суффикса версии, которого не
+            # существует с тех пор, как пресеты стали версионироваться (v7/v8/
+            # v9/v10...) - запись на диск молча проваливалась для всех пресетов.
+            active_config_path = os.path.realpath(CAMILLADSP_ACTIVE_CONFIG_LINK)
+            _patch_yaml_scalar(active_config_path, MAIN_DELAY_FILTER_NAME, 'delay', f"{delay_ms:g}")
+            persisted = True
+        except Exception as e:
+            logger.error(f"Не удалось сохранить {MAIN_DELAY_FILTER_NAME}.delay на диск: {e}")
+            persisted = False
+
+        return jsonify({'status': 'success', 'delay_ms': delay_ms, 'persisted': persisted})
+    except Exception as e:
+        logger.error(f"Ошибка установки задержки колонок: {e}")
+        return jsonify({'status': 'error', 'error': str(e)})
+
+# ===== API для переключения пресетов CamillaDSP (fullrange/biamp/biampflat/coral) =====
+# Раньше единственный способ был CLI-команда camilladsp-switch по SSH - теперь то же
+# самое доступно из веба (2026-11-15, по запросу). ВАЖНО: переключение делает полный
+# systemctl stop/start camilladsp (через camilladsp-switch), это даёт короткий
+# звуковой провал - НЕЗАВИСИМО от текущего источника звука (HDD или живой вход),
+# так как CamillaDSP обрабатывает оба одинаково (см. audio-input).
+CAMILLADSP_SWITCH_BIN = "/usr/local/bin/camilladsp-switch"
+CAMILLADSP_ACTIVE_CONFIG_LINK = "/etc/camilladsp/active-config.yml"
+CAMILLADSP_PRESETS = {
+    'fullrange': {'label': 'Fullrange Stereo', 'file': 'fullrange-stereo.yml'},
+    'biamp': {'label': "Altec 601B биамп (кроссовер 80Гц, EQ по RoomSim 'Слушатель 1', сабы инвертированы)", 'file': 'altec601b-biamp-3000hz.yml'},
+    'biampflat': {'label': 'Altec 601B биамп (без EQ, для RoomSim)', 'file': 'altec601b-biamp-3000hz-flat.yml'},
+    'coral': {'label': 'Coral 12 TX-50 + MK sub', 'file': 'coral12-tx50-eq.yml'},
+}
+
+def _get_active_camilladsp_preset():
+    """Определяет ключ активного пресета CamillaDSP по симлинку active-config.yml."""
+    try:
+        basename = os.path.basename(os.path.realpath(CAMILLADSP_ACTIVE_CONFIG_LINK))
+        for key, info in CAMILLADSP_PRESETS.items():
+            if info['file'] == basename:
+                return key
+    except Exception as e:
+        logger.error(f"Ошибка определения активного пресета CamillaDSP: {e}")
+    return None
+
+@app.route("/api/camilladsp/presets", methods=['GET'])
+def get_camilladsp_presets():
+    """Список доступных пресетов CamillaDSP и ключ текущего активного."""
+    presets = [{'key': key, 'label': info['label']} for key, info in CAMILLADSP_PRESETS.items()]
+    return jsonify({'status': 'success', 'presets': presets, 'active': _get_active_camilladsp_preset()})
+
+@app.route("/api/camilladsp/preset/select", methods=['POST'])
+def select_camilladsp_preset():
+    """Переключить активный пресет CamillaDSP. Вызывает camilladsp-switch <preset>.
+    Побочный эффект: camilladsp-switch делает systemctl stop/start camilladsp, из-за
+    чего внешний мост входа 1-2/3-4/bluetooth (см. audio-input) теряет свой Loopback
+    и падает без авто-перезапуска - запоминаем источник ДО переключения и поднимаем
+    мост обратно ПОСЛЕ, чтобы живой вход не замолкал молча (2026-11-15, нашли на
+    практике после первого же живого теста; 2026-12-23 - распространено и на bluetooth)."""
+    body = request.get_json(silent=True) or {}
+    preset = str(body.get('preset', '')).lower()
+    if preset not in CAMILLADSP_PRESETS:
+        return jsonify({'status': 'error', 'error': f"Неизвестный пресет: {preset}"})
+    try:
+        source_before = _get_current_audio_source()
+    except Exception as e:
+        logger.warning(f"Не удалось определить источник звука перед переключением пресета: {e}")
+        source_before = 'hdd'
+    try:
+        result = subprocess.run([CAMILLADSP_SWITCH_BIN, preset],
+                                 capture_output=True, text=True, timeout=30)
+        if result.returncode != 0:
+            logger.error(f"Ошибка переключения пресета CamillaDSP: {result.stderr or result.stdout}")
+            return jsonify({'status': 'error', 'error': result.stderr or result.stdout})
+
+        logger.info(f"Пресет CamillaDSP переключен на: {preset}")
+        bridge_restored = False
+        if source_before in ('in12', 'in34', 'bluetooth'):
+            try:
+                restore = subprocess.run(['/usr/local/bin/audio-input', source_before],
+                                          capture_output=True, text=True, timeout=15)
+                bridge_restored = restore.returncode == 0
+                if not bridge_restored:
+                    logger.error(f"Не удалось восстановить мост входа {source_before}: {restore.stderr or restore.stdout}")
+            except Exception as e:
+                logger.error(f"Исключение при восстановлении моста входа {source_before}: {e}")
+
+        return jsonify({
+            'status': 'success',
+            'preset': preset,
+            'message': result.stdout,
+            'source_restored': source_before if bridge_restored else None,
+        })
+    except Exception as e:
+        logger.error(f"Исключение при переключении пресета CamillaDSP: {e}")
+        return jsonify({'status': 'error', 'error': str(e)})
+
+# ============================================================
+# Управление WiFi-сетями (сканирование, подключение с откатом)
+# ============================================================
+
+WIFI_DEVICE = 'wlan0'
+
+network_switch_lock = threading.Lock()
+network_switch_state = {
+    'in_progress': False,
+    'target_ssid': None,
+    'started_at': None,
+    'result': None,       # None | 'success' | 'failed' | 'rolled_back'
+    'error': None,
+    'finished_at': None,
+}
+
+def _nmcli_split_terse(line):
+    """Разбивает строку nmcli -t на поля, учитывая экранирование '\\:' внутри значений."""
+    fields = []
+    cur = []
+    i = 0
+    while i < len(line):
+        ch = line[i]
+        if ch == '\\' and i + 1 < len(line):
+            cur.append(line[i + 1])
+            i += 2
+            continue
+        if ch == ':':
+            fields.append(''.join(cur))
+            cur = []
+            i += 1
+            continue
+        cur.append(ch)
+        i += 1
+    fields.append(''.join(cur))
+    return fields
+
+def _get_current_connection_name():
+    """Имя активного NetworkManager-подключения на WIFI_DEVICE (или None)."""
+    try:
+        r = subprocess.run(
+            ['nmcli', '-t', '-f', 'GENERAL.CONNECTION', 'device', 'show', WIFI_DEVICE],
+            capture_output=True, text=True, timeout=10
+        )
+        for line in r.stdout.strip().split('\n'):
+            if line.startswith('GENERAL.CONNECTION:'):
+                name = line.split(':', 1)[1]
+                return name if name and name != '--' else None
+    except Exception:
+        pass
+    return None
+
+def _get_current_ssid():
+    conn_name = _get_current_connection_name()
+    if not conn_name:
+        return None
+    try:
+        r = subprocess.run(
+            ['nmcli', '-g', '802-11-wireless.ssid', 'connection', 'show', conn_name],
+            capture_output=True, text=True, timeout=10
+        )
+        ssid = r.stdout.strip()
+        return ssid or None
+    except Exception:
+        return None
+
+def _list_wifi_profile_names():
+    """Множество имён всех существующих wifi-профилей NetworkManager."""
+    names = set()
+    try:
+        r = subprocess.run(
+            ['nmcli', '-t', '-f', 'NAME,TYPE', 'connection', 'show'],
+            capture_output=True, text=True, timeout=10
+        )
+        for line in r.stdout.strip().split('\n'):
+            if not line:
+                continue
+            parts = _nmcli_split_terse(line)
+            if len(parts) >= 2 and parts[1] == '802-11-wireless':
+                names.add(parts[0])
+    except Exception:
+        pass
+    return names
+
+def _device_connected_to_ssid(ssid, timeout_s=20, poll_interval=2):
+    """Ждёт до timeout_s секунд подтверждения, что устройство реально подключено к ssid
+    (состояние connected + совпадение SSID активного профиля + есть маршрут по умолчанию)."""
+    deadline = time.time() + timeout_s
+    while time.time() < deadline:
+        try:
+            r = subprocess.run(
+                ['nmcli', '-t', '-f', 'GENERAL.STATE,GENERAL.CONNECTION', 'device', 'show', WIFI_DEVICE],
+                capture_output=True, text=True, timeout=10
+            )
+            state_ok = False
+            conn_name = None
+            for line in r.stdout.strip().split('\n'):
+                if line.startswith('GENERAL.STATE:') and '100 (connected)' in line:
+                    state_ok = True
+                elif line.startswith('GENERAL.CONNECTION:'):
+                    conn_name = line.split(':', 1)[1]
+            if state_ok and conn_name and conn_name != '--':
+                r2 = subprocess.run(
+                    ['nmcli', '-g', '802-11-wireless.ssid', 'connection', 'show', conn_name],
+                    capture_output=True, text=True, timeout=10
+                )
+                if r2.stdout.strip() == ssid:
+                    r3 = subprocess.run(['ip', 'route', 'show', 'default'], capture_output=True, text=True, timeout=5)
+                    if r3.stdout.strip():
+                        return True
+        except Exception:
+            pass
+        time.sleep(poll_interval)
+    return False
+
+def _bump_connection_priority(conn_name):
+    """Поднимает autoconnect-priority подключения выше всех остальных wifi-профилей,
+    чтобы оно уверенно побеждало при следующей загрузке, если видно несколько известных сетей."""
+    try:
+        max_prio = 0
+        for name in _list_wifi_profile_names():
+            try:
+                r = subprocess.run(
+                    ['nmcli', '-g', 'connection.autoconnect-priority', 'connection', 'show', name],
+                    capture_output=True, text=True, timeout=10
+                )
+                val = int((r.stdout.strip() or '0'))
+                max_prio = max(max_prio, val)
+            except Exception:
+                continue
+        subprocess.run(
+            ['sudo', 'nmcli', 'connection', 'modify', conn_name,
+             'connection.autoconnect', 'yes',
+             'connection.autoconnect-priority', str(max_prio + 10)],
+            capture_output=True, text=True, timeout=10
+        )
+    except Exception as e:
+        logger.warning(f"[network] Не удалось поднять приоритет подключения {conn_name}: {e}")
+
+def _do_network_switch(ssid, password):
+    logger.info(f"[network] Начинаю переключение WiFi на '{ssid}'")
+    previous_connection = _get_current_connection_name()
+    profiles_before = _list_wifi_profile_names()
+
+    cmd = ['sudo', 'nmcli', 'device', 'wifi', 'connect', ssid]
+    if password:
+        cmd += ['password', password]
+
+    connect_ok = False
+    connect_error = None
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=45)
+        connect_ok = (r.returncode == 0)
+        if not connect_ok:
+            connect_error = (r.stderr or r.stdout or '').strip()
+    except subprocess.TimeoutExpired:
+        connect_error = 'Таймаут подключения'
+    except Exception as e:
+        connect_error = str(e)
+
+    verified = connect_ok and _device_connected_to_ssid(ssid, timeout_s=20)
+
+    if connect_ok and verified:
+        conn_name = _get_current_connection_name()
+        if conn_name:
+            _bump_connection_priority(conn_name)
+        logger.info(f"[network] Успешно переключились на '{ssid}'")
+        with network_switch_lock:
+            network_switch_state.update({
+                'in_progress': False,
+                'result': 'success',
+                'error': None,
+                'finished_at': time.time(),
+            })
+        return
+
+    # Не получилось подтвердить подключение - откатываемся на предыдущую сеть
+    logger.warning(f"[network] Не удалось подключиться к '{ssid}': {connect_error}. Откатываюсь.")
+
+    profiles_after = _list_wifi_profile_names()
+    for name in (profiles_after - profiles_before):
+        try:
+            subprocess.run(['sudo', 'nmcli', 'connection', 'delete', name],
+                            capture_output=True, text=True, timeout=10)
+        except Exception:
+            pass
+
+    rollback_ok = False
+    if previous_connection:
+        try:
+            r = subprocess.run(['sudo', 'nmcli', 'connection', 'up', previous_connection],
+                                capture_output=True, text=True, timeout=30)
+            rollback_ok = (r.returncode == 0)
+        except Exception:
+            pass
+
+    with network_switch_lock:
+        network_switch_state.update({
+            'in_progress': False,
+            'result': 'rolled_back' if rollback_ok else 'failed',
+            'error': connect_error or 'Не удалось подтвердить подключение (проверьте пароль)',
+            'finished_at': time.time(),
+        })
+    logger.info(f"[network] Откат {'успешен' if rollback_ok else 'НЕ УДАЛСЯ'} (предыдущая сеть: {previous_connection})")
+
+@app.route('/api/network/scan')
+def network_scan():
+    """Сканирует эфир и возвращает список видимых WiFi-сетей."""
+    try:
+        subprocess.run(['sudo', 'nmcli', 'device', 'wifi', 'rescan'],
+                        capture_output=True, text=True, timeout=10)
+    except Exception:
+        pass
+    time.sleep(2)
+
+    try:
+        result = subprocess.run(
+            ['nmcli', '-t', '-f', 'SSID,SIGNAL,SECURITY,IN-USE', 'device', 'wifi', 'list'],
+            capture_output=True, text=True, timeout=15
+        )
+    except Exception as e:
+        return jsonify({'status': 'error', 'error': str(e)})
+
+    networks = {}
+    for line in result.stdout.strip().split('\n'):
+        if not line:
+            continue
+        parts = _nmcli_split_terse(line)
+        if len(parts) < 4:
+            continue
+        ssid, signal, security, in_use = parts[0], parts[1], parts[2], parts[3]
+        if not ssid:
+            continue
+        try:
+            signal_val = int(signal)
+        except ValueError:
+            signal_val = 0
+        active = (in_use.strip() == '*')
+        existing = networks.get(ssid)
+        if existing is None or signal_val > existing['signal']:
+            networks[ssid] = {
+                'ssid': ssid,
+                'signal': signal_val,
+                'security': security if security else 'open',
+                'active': active or (existing['active'] if existing else False),
+            }
+        elif active:
+            existing['active'] = True
+
+    network_list = sorted(networks.values(), key=lambda n: (0 if n['active'] else 1, -n['signal']))
+    return jsonify({'status': 'success', 'networks': network_list})
+
+@app.route('/api/network/status')
+def network_status():
+    """Текущее подключение + статус фонового переключения (если идёт)."""
+    try:
+        ssid = _get_current_ssid()
+        conn_name = _get_current_connection_name()
+        r = subprocess.run(
+            ['nmcli', '-t', '-f', 'GENERAL.STATE', 'device', 'show', WIFI_DEVICE],
+            capture_output=True, text=True, timeout=10
+        )
+        connected = '100 (connected)' in r.stdout
+    except Exception as e:
+        return jsonify({'status': 'error', 'error': str(e)})
+
+    with network_switch_lock:
+        switch_state = dict(network_switch_state)
+
+    return jsonify({
+        'status': 'success',
+        'connected': connected,
+        'ssid': ssid,
+        'connection_name': conn_name,
+        'switch': switch_state,
+    })
+
+@app.route('/api/network/connect', methods=['POST'])
+def network_connect():
+    """Запускает фоновое переключение на указанную сеть с автоматическим откатом при неудаче."""
+    data = request.get_json(silent=True) or {}
+    ssid = (data.get('ssid') or '').strip()
+    password = data.get('password') or ''
+
+    if not ssid:
+        return jsonify({'status': 'error', 'error': 'SSID не указан'}), 400
+    if len(ssid) > 64 or len(password) > 128:
+        return jsonify({'status': 'error', 'error': 'Слишком длинное значение SSID/пароля'}), 400
+
+    with network_switch_lock:
+        if network_switch_state['in_progress']:
+            return jsonify({'status': 'error', 'error': 'Переключение сети уже выполняется'}), 409
+        network_switch_state.update({
+            'in_progress': True,
+            'target_ssid': ssid,
+            'started_at': time.time(),
+            'result': None,
+            'error': None,
+            'finished_at': None,
+        })
+
+    thread = threading.Thread(target=_do_network_switch, args=(ssid, password), daemon=True)
+    thread.start()
+
+    return jsonify({
+        'status': 'success',
+        'message': f'Подключение к "{ssid}" запущено, проверка займёт ~20 секунд'
+    })
 
 # Запуск сервера
 if __name__ == "__main__":
