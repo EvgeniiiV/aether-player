@@ -31,9 +31,11 @@
 # экрана/клавиатуры для ввода PIN). Вместо ffmpeg здесь используется
 # bluealsa-aplay без указания MAC-адреса - он принимает поток от ЛЮБОГО
 # подключившегося по Bluetooth устройства и сам реагирует на подключение/
-# отключение телефона на лету, не требуя перезапуска. Пишет в тот же алиас
-# "camilladsp" (теперь определён и в /etc/asound.conf системно, т.к.
-# bluealsa-aplay запускается от root и не видит ~/.asoundrc пользователя eu).
+# отключение телефона на лету, не требуя перезапуска. Пишет в "camilladsp_bt"
+# (определён в /etc/asound.conf системно, т.к. bluealsa-aplay запускается от
+# root и не видит ~/.asoundrc пользователя eu) - type route с фиксированным
+# ослаблением перед общим алиасом "camilladsp", иначе весь полезный диапазон
+# громкости телефона сжимался в последние 2-3 деления слайдера (2026-12-24).
 
 PIDFILE="/tmp/audio-input-bridge.pid"
 LOGFILE="/tmp/audio-input-bridge.log"
@@ -85,13 +87,23 @@ start_bridge() {
     fi
 }
 
+BT_VOLUME_FILE="/var/lib/aether-player/bt-volume.txt"
+BT_VOLUME_DEFAULT=35
+
 start_bluetooth_bridge() {
     stop_bridge
     stop_mpv
-    echo "🔄 Источник: Bluetooth (ожидание подключения телефона/плеера)"
+    # Громкость с телефона не используется (AVRCP absolute volume не доходит
+    # до bluealsa у этого телефона/стека - проверено напрямую мониторингом
+    # D-Bus, см. комментарий у pcm.camilladsp_bt в /etc/asound.conf) -
+    # применяем сохранённое значение с веб-интерфейса перед запуском моста.
+    local vol
+    vol=$(cat "$BT_VOLUME_FILE" 2>/dev/null || echo "$BT_VOLUME_DEFAULT")
+    amixer -D hw:Loopback sset 'BluetoothVolume' "${vol}%" >/dev/null 2>&1
+    echo "🔄 Источник: Bluetooth (громкость ${vol}%, ожидание подключения телефона/плеера)"
     # Без MAC-адреса bluealsa-aplay принимает поток от ЛЮБОГО подключившегося
     # устройства и сам переживает переподключения - перезапускать мост не нужно.
-    nohup bluealsa-aplay --pcm=camilladsp \
+    nohup bluealsa-aplay --pcm=camilladsp_bt \
         >"$LOGFILE" 2>&1 &
     local pid=$!
     disown

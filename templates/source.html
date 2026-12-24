@@ -205,6 +205,18 @@
         </div>
 
         <div class="bt-pairing-section">
+            <p style="color:#bbb; font-size:0.9em; margin: 0 0 10px 0;">
+                Громкость <strong>на телефоне не работает</strong> (AVRCP не доходит до Pi) -
+                регулируйте отсюда:
+            </p>
+            <div style="display:flex; align-items:center; gap:12px;">
+                <input type="range" id="btVolumeSlider" min="0" max="100" step="1" value="35"
+                       style="flex:1;" oninput="updateBtVolumeLabel(this.value)" onchange="setBtVolume(this.value)">
+                <span id="btVolumeValue" style="min-width:3em; text-align:right;">35%</span>
+            </div>
+        </div>
+
+        <div class="bt-pairing-section">
             <p style="color:#bbb; font-size:0.9em; margin: 0 0 10px 0;">Для сопряжения <strong>нового</strong> устройства (которого ещё нет в списке) откройте окно сопряжения на несколько минут:</p>
             <button class="scan-button" id="btPairButton" onclick="enableBtPairing()">🔓 Разрешить сопряжение нового устройства (3 мин)</button>
             <div class="bt-pairing-status" id="btPairingStatus"></div>
@@ -333,8 +345,43 @@
             }
         }
 
+        function updateBtVolumeLabel(value) {
+            document.getElementById('btVolumeValue').textContent = value + '%';
+        }
+
+        async function setBtVolume(value) {
+            updateBtVolumeLabel(value);
+            try {
+                const response = await fetch('/api/bluetooth/volume', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ volume: parseInt(value, 10) })
+                });
+                const data = await response.json();
+                if (data.status !== 'success') {
+                    showStatus('Ошибка: ' + data.error, 'error');
+                }
+            } catch (error) {
+                showStatus('Ошибка установки громкости Bluetooth: ' + error.message, 'error');
+            }
+        }
+
+        async function loadBtVolume() {
+            try {
+                const response = await fetch('/api/bluetooth/volume');
+                const data = await response.json();
+                if (data.status === 'success') {
+                    document.getElementById('btVolumeSlider').value = data.volume;
+                    updateBtVolumeLabel(data.volume);
+                }
+            } catch (error) {
+                console.error('Ошибка получения громкости Bluetooth:', error);
+            }
+        }
+
         loadStatus();
         checkPairingStatusOnLoad();
+        loadBtVolume();
     </script>
 </body>
 </html>

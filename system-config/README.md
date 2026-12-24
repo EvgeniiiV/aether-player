@@ -40,6 +40,7 @@ runtime-состояние, не конфигурация, сюда намере
 | `systemd/bt-agent.service` | `/etc/systemd/system/bt-agent.service` |
 | `systemd/bt-discoverable.service` | `/etc/systemd/system/bt-discoverable.service` |
 | `systemd/aether-player.service` | `/etc/systemd/system/aether-player.service` |
+| `systemd/bluealsa-override.conf` | `/etc/systemd/system/bluealsa.service.d/override.conf` (добавляет `--a2dp-volume` - громкостью по Bluetooth управляет сам телефон своей обычной плавной шкалой, а не грубое софт-усиление bluealsa) |
 | `etc/setup-firewall.sh` | — (воспроизводит правила `/etc/iptables/rules.v4`/`rules.v6`, сгенерированные `netfilter-persistent`, а не их сырой дамп) |
 
 ## Разворачивание на новом Pi (кратко)

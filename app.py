@@ -8,6 +8,7 @@ except ImportError:
     GEVENT_AVAILABLE = False
 
 import os
+import re
 import json
 import time
 import logging
@@ -37,6 +38,8 @@ except ImportError:
 from werkzeug.utils import secure_filename
 
 from werkzeug.utils import secure_filename
+
+import eq_analysis
 
 # Изолированные функции для запуска процессов (сохраняем для совместимости с RPi)
 def isolated_popen(command, **kwargs):
@@ -1688,6 +1691,7 @@ def get_audio_status():
         'camilladsp_active': False,
         'camilladsp_config': 'неизвестно',
         'scarlett_present': False,
+        'scarlett_model': None,
         'aloop_loaded': False,
         'signal_active': None,
         'extra_player_processes': 0,
@@ -1709,6 +1713,13 @@ def get_audio_status():
     try:
         r = subprocess.run(['aplay', '-l'], capture_output=True, text=True)
         status['scarlett_present'] = 'Scarlett' in r.stdout
+        # Модель раньше была захардкожена в шаблоне ("Scarlett 4i4 USB") и
+        # осталась от старой звуковой карты - определяем реальную модель из
+        # вывода aplay (например "card 2: USB [Scarlett 18i20 USB], ..."),
+        # а не полагаемся на название, зашитое во время другого железа.
+        m = re.search(r'\[([^\]]*Scarlett[^\]]*)\]', r.stdout)
+        if m:
+            status['scarlett_model'] = m.group(1)
     except Exception as e:
         logger.error(f"Ошибка проверки Scarlett: {e}")
 
@@ -2674,6 +2685,53 @@ def disable_bluetooth_pairing():
         logger.error(f"Ошибка закрытия окна сопряжения Bluetooth: {e}")
         return jsonify({'status': 'error', 'error': str(e)})
 
+# ===== API для громкости Bluetooth-источника (2026-12-25) =====
+# AVRCP absolute volume у этого телефона (и похоже, у связки BlueZ/bluealsa
+# в принципе) не доходит до Pi вообще - проверено напрямую мониторингом D-Bus
+# (busctl --system monitor org.bluealsa): 0 событий изменения громкости при
+# свайпе слайдера телефона от края до края, т.е. громкость с телефона
+# использовать нельзя. Вместо этого громкость регулируется отсюда, через
+# виртуальный микшер-контрол ALSA "BluetoothVolume" (softvol, см.
+# pcm.camilladsp_bt в /etc/asound.conf) - значение сохраняется на диск и
+# применяется заново при каждом запуске Bluetooth-моста (см. audio-input).
+
+BLUETOOTH_VOLUME_FILE = "/var/lib/aether-player/bt-volume.txt"
+BLUETOOTH_VOLUME_DEFAULT = 35
+
+def _get_bluetooth_volume():
+    try:
+        with open(BLUETOOTH_VOLUME_FILE) as f:
+            return max(0, min(100, int(f.read().strip())))
+    except Exception:
+        return BLUETOOTH_VOLUME_DEFAULT
+
+@app.route("/api/bluetooth/volume", methods=['GET'])
+def get_bluetooth_volume():
+    return jsonify({'status': 'success', 'volume': _get_bluetooth_volume()})
+
+@app.route("/api/bluetooth/volume", methods=['POST'])
+def set_bluetooth_volume():
+    """Установить громкость Bluetooth-источника (0-100), независимо от
+    громкости на самом телефоне (она не работает, см. комментарий выше)."""
+    try:
+        body = request.get_json(silent=True) or {}
+        if 'volume' not in body:
+            return jsonify({'status': 'error', 'error': 'Не передан параметр volume'})
+        volume = max(0, min(100, int(body['volume'])))
+
+        r = subprocess.run(['amixer', '-D', 'hw:Loopback', 'sset', 'BluetoothVolume', f'{volume}%'],
+                            capture_output=True, text=True, timeout=10)
+        if r.returncode != 0:
+            return jsonify({'status': 'error', 'error': r.stderr or r.stdout})
+
+        with open(BLUETOOTH_VOLUME_FILE, 'w') as f:
+            f.write(str(volume))
+
+        return jsonify({'status': 'success', 'volume': volume})
+    except Exception as e:
+        logger.error(f"Ошибка установки громкости Bluetooth: {e}")
+        return jsonify({'status': 'error', 'error': str(e)})
+
 # ===== API для кнопки MONO (проверка симметрии усиления/колонок на слух) =====
 
 MONO_SUM_STEP_NAME = "mono_sum"
@@ -2980,6 +3038,39 @@ def set_main_delay():
         return jsonify({'status': 'success', 'delay_ms': delay_ms, 'persisted': persisted})
     except Exception as e:
         logger.error(f"Ошибка установки задержки колонок: {e}")
+        return jsonify({'status': 'error', 'error': str(e)})
+
+# ===== API для графика АЧХ и проверки headroom активного пресета (2026-12-23) =====
+# То же, что раньше считалось вручную одноразовыми scratchpad-скриптами при
+# каждой правке EQ (формулы RBJ Audio EQ Cookbook, см. eq_analysis.py) -
+# теперь встроено в приложение, чтобы видеть АЧХ и реальный пик стека прямо
+# в браузере, без необходимости просить пересчитать это в чате.
+
+EQ_HEADROOM_WARN_DB = -3.0  # выше этого - предупреждение ("мало запаса")
+# >0 дБ - суммарный стек усиливает сигнал относительно входа, это и есть
+# настоящий риск клиппинга (критично); между WARN и 0 - запас есть, но его
+# мало (предупреждение); ниже WARN - безопасно (как весь проект настраивался).
+
+@app.route("/eq")
+def eq_page():
+    return render_template("eq.html")
+
+@app.route("/api/eq/analysis", methods=['GET'])
+def get_eq_analysis():
+    """АЧХ (по веткам: фронты Л/П до разделения, твитер/вуфер/саб после
+    кроссовера) и пик стека (headroom) активного конфига CamillaDSP."""
+    if not CAMILLADSP_AVAILABLE:
+        return jsonify({'status': 'error', 'error': 'camilladsp library не установлена'})
+    try:
+        c = _camilladsp_client()
+        cfg = c.config.active()
+        result = eq_analysis.analyze(cfg)
+        for side in result['headroom'].values():
+            peak = side['peak_db']
+            side['status'] = 'critical' if peak > 0 else ('warning' if peak > EQ_HEADROOM_WARN_DB else 'good')
+        return jsonify({'status': 'success', **result})
+    except Exception as e:
+        logger.error(f"Ошибка расчёта АЧХ/headroom: {e}")
         return jsonify({'status': 'error', 'error': str(e)})
 
 # ===== API для переключения пресетов CamillaDSP (fullrange/biamp/biampflat/coral) =====

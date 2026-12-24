@@ -685,7 +685,7 @@
                 </div>
                 <div class="audio-check {{ 'ok' if audio.scarlett_present else 'fail' }}">
                     <span>{{ '✅' if audio.scarlett_present else '❌' }}</span>
-                    <span class="audio-check-label">Scarlett 4i4 USB</span>
+                    <span class="audio-check-label">{{ audio.scarlett_model or 'Scarlett' }}</span>
                     <span class="audio-check-detail">{{ 'видна в ALSA' if audio.scarlett_present else 'не обнаружена' }}</span>
                 </div>
                 <div class="audio-check {{ 'ok' if audio.aloop_loaded else 'fail' }}">

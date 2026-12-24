@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>АЧХ и headroom - Aether Player</title>
+    <style>
+        :root {
+            --surface: #222222;
+            --text-primary: #eeeeee;
+            --text-secondary: #9c9c9c;
+            --gridline: #3a3a3a;
+            --baseline: #4a4a4a;
+            --series-front-l: #338ced;
+            --series-front-r: #e76624;
+            --series-tweeter: #00a888;
+            --series-woofer: #d28e05;
+            --series-sub: #e24d8b;
+            --status-good: #0aac23;
+            --status-warning: #fbb315;
+            --status-critical: #dc3c3d;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background: var(--surface);
+            color: var(--text-primary);
+            max-width: 1100px;
+            margin: 20px auto;
+            padding: 20px;
+        }
+
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+            padding-bottom: 15px;
+            border-bottom: 2px solid #444;
+        }
+
+        .back-button {
+            background: #666;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 5px;
+            text-decoration: none;
+            cursor: pointer;
+        }
+
+        .back-button:hover { background: #777; }
+
+        .info-section {
+            background: #1a2a3a;
+            border-left: 4px solid #4488ff;
+            padding: 15px;
+            margin-bottom: 20px;
+            border-radius: 0 5px 5px 0;
+            font-size: 0.9em;
+            color: #bbb;
+            line-height: 1.4;
+        }
+
+        .headroom-cards {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+            gap: 15px;
+            margin-bottom: 25px;
+        }
+
+        .headroom-card {
+            background: #2a2a2a;
+            border-radius: 10px;
+            padding: 18px;
+            border-left: 4px solid var(--text-secondary);
+        }
+
+        .headroom-card.good { border-left-color: var(--status-good); }
+        .headroom-card.warning { border-left-color: var(--status-warning); }
+        .headroom-card.critical { border-left-color: var(--status-critical); }
+
+        .headroom-card .side {
+            font-size: 0.95em;
+            color: var(--text-secondary);
+            margin-bottom: 4px;
+        }
+
+        .headroom-card .peak {
+            font-size: 2em;
+            font-weight: 600;
+            margin-bottom: 4px;
+        }
+
+        .headroom-card .freq {
+            color: var(--text-secondary);
+            font-size: 0.9em;
+            margin-bottom: 10px;
+        }
+
+        .headroom-card .status-label {
+            font-size: 0.95em;
+            font-weight: 600;
+        }
+
+        .headroom-card.good .status-label { color: var(--status-good); }
+        .headroom-card.warning .status-label { color: var(--status-warning); }
+        .headroom-card.critical .status-label { color: var(--status-critical); }
+
+        .chart-section {
+            background: #2a2a2a;
+            border-radius: 10px;
+            padding: 20px;
+            margin-bottom: 20px;
+        }
+
+        .legend {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 16px;
+            margin-bottom: 14px;
+            font-size: 0.9em;
+        }
+
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            color: var(--text-primary);
+        }
+
+        .legend-swatch {
+            width: 18px;
+            height: 2px;
+            border-radius: 1px;
+            display: inline-block;
+        }
+
+        .chart-wrap {
+            position: relative;
+        }
+
+        #eqChart {
+            width: 100%;
+            height: auto;
+            display: block;
+        }
+
+        .chart-tooltip {
+            position: absolute;
+            pointer-events: none;
+            background: #111;
+            border: 1px solid #555;
+            border-radius: 6px;
+            padding: 8px 10px;
+            font-size: 0.85em;
+            white-space: nowrap;
+            display: none;
+            z-index: 10;
+        }
+
+        .chart-tooltip .freq-label {
+            color: var(--text-secondary);
+            margin-bottom: 4px;
+        }
+
+        .chart-tooltip .row {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .chart-tooltip .key {
+            width: 14px;
+            height: 2px;
+            display: inline-block;
+        }
+
+        .chart-tooltip .value {
+            font-weight: 600;
+        }
+
+        .reload-row {
+            display: flex;
+            justify-content: flex-end;
+            margin-bottom: 10px;
+        }
+
+        .reload-button {
+            background: #555;
+            color: white;
+            padding: 8px 16px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 0.9em;
+        }
+
+        .reload-button:hover { background: #666; }
+
+        .status-message {
+            padding: 10px;
+            border-radius: 5px;
+            margin-top: 15px;
+            display: none;
+        }
+
+        .status-message.error {
+            background: #4a2a2a;
+            color: #f88;
+            border: 1px solid #a44;
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>📈 АЧХ и запас по клиппингу</h1>
+        <a href="/" class="back-button">← Назад к плееру</a>
+    </div>
+
+    <div class="info-section">
+        Суммарная АЧХ активного пресета CamillaDSP, посчитанная по формулам RBJ Audio EQ
+        Cookbook (та же математика, что раньше считалась вручную при каждой правке EQ).
+        «Фронт Л/П» — полная цепочка до разделения на ВЧ/НЧ/саб (там же Headroom_Pad и весь
+        общий/басовый EQ — именно её пик определяет реальный риск клиппинга). Твитер/вуфер/саб
+        показаны после кроссовера, по одной стороне (Л и П там почти идентичны).
+    </div>
+
+    <div class="headroom-cards" id="headroomCards">
+        <!-- заполняется JS -->
+    </div>
+
+    <div class="chart-section">
+        <div class="reload-row">
+            <button class="reload-button" onclick="loadAnalysis()">🔄 Обновить</button>
+        </div>
+        <div class="legend" id="legend"></div>
+        <div class="chart-wrap">
+            <svg id="eqChart" viewBox="0 0 900 420" preserveAspectRatio="xMidYMid meet"></svg>
+            <div class="chart-tooltip" id="chartTooltip"></div>
+        </div>
+    </div>
+
+    <div class="status-message" id="statusMessage"></div>
+
+    <script>
+        const SVG_NS = 'http://www.w3.org/2000/svg';
+        const PLOT = { left: 48, right: 16, top: 16, bottom: 32, width: 900, height: 420 };
+        const Y_MIN = -60, Y_MAX = 20;
+        const FREQ_TICKS = [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000];
+        const SERIES_COLOR = {
+            front_l: 'var(--series-front-l)',
+            front_r: 'var(--series-front-r)',
+            tweeter: 'var(--series-tweeter)',
+            woofer: 'var(--series-woofer)',
+            sub: 'var(--series-sub)',
+        };
+        const SERIES_COLOR_HEX = {
+            front_l: '#338ced', front_r: '#e76624', tweeter: '#00a888',
+            woofer: '#d28e05', sub: '#e24d8b',
+        };
+
+        let lastData = null;
+
+        function plotX(freq, fMin, fMax) {
+            const t = Math.log(freq / fMin) / Math.log(fMax / fMin);
+            return PLOT.left + t * (PLOT.width - PLOT.left - PLOT.right);
+        }
+
+        function plotY(db) {
+            const clamped = Math.max(Y_MIN, Math.min(Y_MAX, db));
+            const t = (clamped - Y_MIN) / (Y_MAX - Y_MIN);
+            return PLOT.top + (1 - t) * (PLOT.height - PLOT.top - PLOT.bottom);
+        }
+
+        function el(tag, attrs, parent) {
+            const e = document.createElementNS(SVG_NS, tag);
+            for (const k in attrs) e.setAttribute(k, attrs[k]);
+            if (parent) parent.appendChild(e);
+            return e;
+        }
+
+        function renderChart(data) {
+            const svg = document.getElementById('eqChart');
+            svg.innerHTML = '';
+            svg.setAttribute('viewBox', `0 0 ${PLOT.width} ${PLOT.height}`);
+
+            const freqs = data.frequencies;
+            const fMin = freqs[0], fMax = freqs[freqs.length - 1];
+
+            // Горизонтальные гридлайны (дБ) - hairline, recessive
+            for (let db = Y_MIN; db <= Y_MAX; db += 10) {
+                const y = plotY(db);
+                el('line', {
+                    x1: PLOT.left, x2: PLOT.width - PLOT.right, y1: y, y2: y,
+                    stroke: 'var(--gridline)', 'stroke-width': 1,
+                }, svg);
+                el('text', {
+                    x: PLOT.left - 8, y: y + 4, 'text-anchor': 'end',
+                    fill: 'var(--text-secondary)', 'font-size': 11,
+                }, svg).textContent = db;
+            }
+
+            // Вертикальные гридлайны (частоты)
+            FREQ_TICKS.forEach(f => {
+                const x = plotX(f, fMin, fMax);
+                el('line', {
+                    x1: x, x2: x, y1: PLOT.top, y2: PLOT.height - PLOT.bottom,
+                    stroke: 'var(--gridline)', 'stroke-width': 1,
+                }, svg);
+                const label = f >= 1000 ? (f / 1000) + 'k' : f;
+                el('text', {
+                    x: x, y: PLOT.height - PLOT.bottom + 16, 'text-anchor': 'middle',
+                    fill: 'var(--text-secondary)', 'font-size': 11,
+                }, svg).textContent = label;
+            });
+
+            // Базовая линия (0 дБ) чуть ярче
+            el('line', {
+                x1: PLOT.left, x2: PLOT.width - PLOT.right, y1: plotY(0), y2: plotY(0),
+                stroke: 'var(--baseline)', 'stroke-width': 1,
+            }, svg);
+
+            // Линии серий
+            for (const key in data.curves) {
+                const curve = data.curves[key];
+                const points = curve.values.map((v, i) => `${plotX(freqs[i], fMin, fMax).toFixed(1)},${plotY(v).toFixed(1)}`);
+                el('path', {
+                    d: 'M' + points.join(' L'),
+                    fill: 'none',
+                    stroke: SERIES_COLOR[key] || '#888',
+                    'stroke-width': 2,
+                    'stroke-linejoin': 'round',
+                    'stroke-linecap': 'round',
+                }, svg);
+            }
+
+            // Crosshair (скрыт по умолчанию)
+            const crosshair = el('line', {
+                x1: 0, x2: 0, y1: PLOT.top, y2: PLOT.height - PLOT.bottom,
+                stroke: '#888', 'stroke-width': 1, 'stroke-dasharray': '3,3',
+                visibility: 'hidden', id: 'crosshair',
+            }, svg);
+
+            // Прозрачный слой для ловли hover по всей ширине графика
+            const hitLayer = el('rect', {
+                x: PLOT.left, y: PLOT.top,
+                width: PLOT.width - PLOT.left - PLOT.right,
+                height: PLOT.height - PLOT.top - PLOT.bottom,
+                fill: 'transparent',
+            }, svg);
+
+            const tooltip = document.getElementById('chartTooltip');
+
+            function handleMove(evt) {
+                const rect = svg.getBoundingClientRect();
+                const scaleX = PLOT.width / rect.width;
+                const px = (evt.clientX - rect.left) * scaleX;
+                const t = (px - PLOT.left) / (PLOT.width - PLOT.left - PLOT.right);
+                const idx = Math.max(0, Math.min(freqs.length - 1, Math.round(t * (freqs.length - 1))));
+                const freq = freqs[idx];
+                const x = plotX(freq, fMin, fMax);
+                crosshair.setAttribute('x1', x);
+                crosshair.setAttribute('x2', x);
+                crosshair.setAttribute('visibility', 'visible');
+
+                let html = `<div class="freq-label">${freq < 1000 ? freq.toFixed(0) + ' Гц' : (freq / 1000).toFixed(2) + ' кГц'}</div>`;
+                for (const key in data.curves) {
+                    const curve = data.curves[key];
+                    const v = curve.values[idx];
+                    html += `<div class="row"><span class="key" style="background:${SERIES_COLOR_HEX[key] || '#888'}"></span>` +
+                        `<span>${curve.label}:</span> <span class="value">${v.toFixed(1)} дБ</span></div>`;
+                }
+                tooltip.innerHTML = html;
+                tooltip.style.display = 'block';
+                const scaleRect = svg.getBoundingClientRect();
+                const px2 = (x / PLOT.width) * scaleRect.width;
+                tooltip.style.left = Math.min(px2 + 12, scaleRect.width - 220) + 'px';
+                tooltip.style.top = '10px';
+            }
+
+            hitLayer.addEventListener('pointermove', handleMove);
+            hitLayer.addEventListener('pointerleave', () => {
+                crosshair.setAttribute('visibility', 'hidden');
+                tooltip.style.display = 'none';
+            });
+        }
+
+        function renderLegend(data) {
+            const legend = document.getElementById('legend');
+            legend.innerHTML = '';
+            for (const key in data.curves) {
+                const item = document.createElement('div');
+                item.className = 'legend-item';
+                const swatch = document.createElement('span');
+                swatch.className = 'legend-swatch';
+                swatch.style.background = SERIES_COLOR_HEX[key] || '#888';
+                item.appendChild(swatch);
+                const label = document.createElement('span');
+                label.textContent = data.curves[key].label;
+                item.appendChild(label);
+                legend.appendChild(item);
+            }
+        }
+
+        function statusLabel(status) {
+            if (status === 'good') return '✅ Запас достаточный';
+            if (status === 'warning') return '⚠️ Запас небольшой';
+            return '🔴 Риск клиппинга';
+        }
+
+        function renderHeadroom(headroom) {
+            const container = document.getElementById('headroomCards');
+            container.innerHTML = '';
+            const sideNames = { L: 'Левый канал', R: 'Правый канал' };
+            for (const side in headroom) {
+                const h = headroom[side];
+                const card = document.createElement('div');
+                card.className = 'headroom-card ' + h.status;
+                card.innerHTML = `
+                    <div class="side">${sideNames[side] || side}</div>
+                    <div class="peak">${h.peak_db > 0 ? '+' : ''}${h.peak_db.toFixed(1)} дБ</div>
+                    <div class="freq">пик на ${h.peak_freq < 1000 ? h.peak_freq.toFixed(0) + ' Гц' : (h.peak_freq / 1000).toFixed(2) + ' кГц'}</div>
+                    <div class="status-label">${statusLabel(h.status)}</div>
+                `;
+                container.appendChild(card);
+            }
+        }
+
+        async function loadAnalysis() {
+            try {
+                const response = await fetch('/api/eq/analysis');
+                const data = await response.json();
+                if (data.status !== 'success') {
+                    showStatus('Ошибка: ' + data.error, 'error');
+                    return;
+                }
+                lastData = data;
+                renderHeadroom(data.headroom);
+                renderLegend(data);
+                renderChart(data);
+            } catch (error) {
+                showStatus('Ошибка загрузки АЧХ: ' + error.message, 'error');
+            }
+        }
+
+        function showStatus(message, type) {
+            const el = document.getElementById('statusMessage');
+            el.textContent = message;
+            el.className = `status-message ${type}`;
+            el.style.display = 'block';
+            setTimeout(() => { el.style.display = 'none'; }, 8000);
+        }
+
+        loadAnalysis();
+        window.addEventListener('resize', () => { if (lastData) renderChart(lastData); });
+    </script>
+</body>
+</html>
